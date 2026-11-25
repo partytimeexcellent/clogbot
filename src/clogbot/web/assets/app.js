@@ -1,0 +1,618 @@
+'use strict';
+// ClogBot web admin. Plain JS, no build step. All URLs are relative so the page also
+// works behind a path prefix (Home Assistant ingress, reverse proxies).
+
+const app = document.getElementById('app');
+const session = { info: null };
+let refreshTimer = null;
+
+// ------------------------------------------------------------------ helpers
+
+class ApiError extends Error {
+  constructor(message, status, data) { super(message); this.status = status; this.data = data; }
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const opts = { method, headers: { 'X-ClogBot': '1' }, credentials: 'same-origin' };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let r;
+  try {
+    r = await fetch('api/' + path, opts);
+  } catch {
+    throw new ApiError('ClogBot is not reachable. Is it running?', 0);
+  }
+  const isJson = (r.headers.get('content-type') || '').includes('json');
+  const data = isJson ? await r.json() : null;
+  if (r.status === 401 && path !== 'login') {
+    showLogin();
+    throw new ApiError('Please sign in', 401, data);
+  }
+  if (!r.ok) throw new ApiError((data && data.error) || r.statusText, r.status, data);
+  return data;
+}
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : String(kid));
+  }
+  return el;
+}
+
+const enc = encodeURIComponent;
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+function rel(iso) {
+  if (!iso) return '';
+  const diff = (new Date(iso) - Date.now()) / 1000;
+  const a = Math.abs(diff);
+  if (a < 45) return diff < 0 ? 'just now' : 'in a moment';
+  if (a < 3600) return rtf.format(Math.round(diff / 60), 'minute');
+  if (a < 86400) return rtf.format(Math.round(diff / 3600), 'hour');
+  return rtf.format(Math.round(diff / 86400), 'day');
+}
+
+function when(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function days(n) {
+  const v = Number(n);
+  if (v === 0.5) return '12 hours';
+  return `${v % 1 ? v.toFixed(1) : v} day${v === 1 ? '' : 's'}`;
+}
+
+function toast(message, kind) {
+  const t = h('div', { class: 'toast' + (kind ? ' ' + kind : '') }, message);
+  document.getElementById('toasts').append(t);
+  setTimeout(() => t.remove(), kind === 'bad' ? 8000 : 4500);
+}
+
+function confirmDialog({ title, body, ok = 'OK', danger = false }) {
+  const dlg = document.getElementById('confirm');
+  document.getElementById('confirm-title').textContent = title;
+  const b = document.getElementById('confirm-body');
+  b.replaceChildren(...[].concat(body).map((p) => (p instanceof Node ? p : h('p', null, p))));
+  const okBtn = document.getElementById('confirm-ok');
+  okBtn.textContent = ok;
+  okBtn.className = danger ? 'danger' : '';
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+    dlg.returnValue = 'cancel';
+    dlg.showModal();
+  });
+}
+
+const ACTIVITY = { printing: 'Printing a test page…', nozzle_check: 'Printing a nozzle check…', head_cleaning: 'Cleaning the print head…' };
+const KIND = { print: 'Test page', nozzle_check: 'Nozzle check', head_cleaning: 'Head cleaning' };
+const MODES = { ipp: 'AirPrint / IPP Everywhere', cups_remote: 'Shared by a CUPS server' };
+const PAPER = { auto: 'Whatever is loaded (recommended)', 'na_letter_8.5x11in': 'US Letter', 'iso_a4_210x297mm': 'A4' };
+
+function statusOf(p) {
+  if (p.activity) return { dot: 'busy', text: ACTIVITY[p.activity] || 'Busy…' };
+  const info = p.printer || {};
+  if (p.last_result === 'failed') return { dot: 'bad', text: 'Last print failed' };
+  if (!info.state) return { dot: '', text: 'Not checked yet' };
+  const reasons = (info.reasons || []).filter((r) => !/-report$/.test(r));
+  if (info.state === 'stopped') return { dot: 'bad', text: 'Stopped' + (reasons.length ? ': ' + reasons.join(', ') : '') };
+  if (reasons.some((r) => !/-warning$/.test(r))) return { dot: 'warn', text: 'Needs attention: ' + reasons.join(', ') };
+  if (info.state === 'processing') return { dot: 'busy', text: 'Printer is busy' };
+  return { dot: 'ok', text: p.paused ? 'Ready (schedule paused)' : 'Ready' };
+}
+
+function inkBars(inks) {
+  if (!inks || !inks.length) return null;
+  return h('div', { class: 'inks' }, inks.map((ink) => {
+    const level = typeof ink.level === 'number' && ink.level >= 0 ? ink.level : null;
+    const low = level != null && typeof ink.low === 'number' && level <= ink.low;
+    const fill = h('div', { class: 'ink-fill' });
+    fill.style.width = (level ?? 0) + '%';
+    if (/^#[0-9a-f]{6}$/i.test(ink.color || '')) fill.style.background = ink.color;
+    return h('div', { class: 'ink' + (low ? ' low' : ''), title: `${ink.name}: ${level ?? 'unknown'}%${low ? ' (low)' : ''}` },
+      h('div', { class: 'ink-label' }, h('span', null, (ink.name || '').replace(/ ink$/i, '')), h('span', null, level != null ? level + '%' : '?')),
+      h('div', { class: 'ink-bar' }, fill));
+  }));
+}
+
+function nextText(p) {
+  if (p.paused) return h('span', { class: 'muted' }, 'Paused');
+  if (p.next_due === 'now') {
+    return p.in_allowed_hours ? 'Due now' : h('span', null, 'Due now ', h('span', { class: 'muted' }, `(waits for ${p.allowed_hours})`));
+  }
+  return h('span', { title: when(p.next_due) }, rel(p.next_due));
+}
+
+// ------------------------------------------------------------------ actions
+
+async function act(promise, done) {
+  try {
+    await promise;
+    if (done) toast(done);
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, 'bad');
+  }
+  route();
+}
+
+async function printNow(p) {
+  const ok = await confirmDialog({ title: `Print a test page on ${p.name}?`, body: 'Prints one colour test page now, regardless of the schedule.', ok: 'Print' });
+  if (ok) act(api(`printers/${enc(p.id)}/print`, { method: 'POST' }), 'Test page sent');
+}
+
+async function nozzleCheck(p) {
+  const ok = await confirmDialog({
+    title: `Print a nozzle check on ${p.name}?`,
+    body: ['Prints a small pattern for each colour using very little ink.', 'Gaps or broken lines in a colour mean those nozzles are clogged.'],
+    ok: 'Print nozzle check',
+  });
+  if (ok) act(api(`printers/${enc(p.id)}/nozzle-check`, { method: 'POST' }), 'Nozzle check sent');
+}
+
+async function cleanHeads(p) {
+  if (p.cleaning_blocked_until) {
+    toast(`Two cleanings in the last 6 hours. Let the printer rest until ${when(p.cleaning_blocked_until)}, then run a nozzle check.`, 'bad');
+    return;
+  }
+  const ok = await confirmDialog({
+    title: `Clean the print head on ${p.name}?`,
+    body: [
+      'A cleaning uses a noticeable amount of ink and takes about 3 minutes. No paper is used.',
+      'Only clean if a nozzle check shows gaps, then run another nozzle check afterwards.',
+      'If two cleanings don’t help, let the printer rest for at least 6 hours.',
+    ],
+    ok: 'Clean print head',
+    danger: true,
+  });
+  if (ok) act(api(`printers/${enc(p.id)}/clean-heads`, { method: 'POST' }), 'Head cleaning started');
+}
+
+function togglePause(p) {
+  act(api(`printers/${enc(p.id)}`, { method: 'PUT', body: { paused: !p.paused } }), p.paused ? 'Schedule resumed' : 'Schedule paused');
+}
+
+function actionButtons(p, { detail = false } = {}) {
+  const busy = !!p.activity;
+  return h('div', { class: 'actions' },
+    h('button', { type: 'button', onclick: () => printNow(p), disabled: busy }, 'Print test page'),
+    p.maintenance && h('button', { type: 'button', class: 'secondary', onclick: () => nozzleCheck(p), disabled: busy }, 'Nozzle check'),
+    p.maintenance && h('button', { type: 'button', class: 'secondary', onclick: () => cleanHeads(p), disabled: busy }, 'Clean heads'),
+    h('button', { type: 'button', class: 'secondary', onclick: () => togglePause(p) }, p.paused ? 'Resume schedule' : 'Pause schedule'),
+    detail && h('button', { type: 'button', class: 'secondary', onclick: () => act(api(`printers/${enc(p.id)}/identify`, { method: 'POST' }), 'Asked the printer to identify itself') }, 'Find printer'),
+    detail && h('button', { type: 'button', class: 'secondary', onclick: () => act(api(`printers/${enc(p.id)}/refresh`, { method: 'POST' }), 'Status refreshed') }, 'Refresh status'),
+    h('a', { class: 'button secondary', href: `#/printer/${enc(p.id)}/edit` }, 'Edit'),
+  );
+}
+
+// ------------------------------------------------------------------ pages
+
+function startRefresh(fn, ms = 8000) {
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(() => {
+    if (!document.hidden && !document.getElementById('confirm').open) fn();
+  }, ms);
+}
+
+async function pagePrinters() {
+  const render = async () => {
+    const data = await api('status');
+    const head = h('div', { class: 'page-head' },
+      h('div', null, h('h1', null, 'Printers'), h('p', { class: 'sub muted' }, 'ClogBot prints a small colour page on a schedule so print heads don’t dry out.')),
+      h('a', { class: 'button', href: '#/add' }, 'Add printer'));
+    if (!data.printers.length) {
+      app.replaceChildren(head, h('div', { class: 'card empty' },
+        h('h2', null, 'No printers yet'),
+        h('p', { class: 'muted' }, 'Add your inkjet by its IP address. AirPrint printers need no driver.'),
+        h('a', { class: 'button', href: '#/add' }, 'Add a printer')));
+      return;
+    }
+    app.replaceChildren(head, h('div', { class: 'cards' }, data.printers.map(printerCard)));
+  };
+  await render();
+  startRefresh(() => render().catch(() => {}));
+}
+
+function printerCard(p) {
+  const st = statusOf(p);
+  const info = p.printer || {};
+  return h('article', { class: 'card' },
+    h('div', { class: 'printer-head' },
+      h('div', null,
+        h('h2', null, h('a', { href: `#/printer/${enc(p.id)}` }, p.name)),
+        h('div', { class: 'muted small' }, info.model || p.uri)),
+      h('span', { class: 'badge' + (p.paused ? ' warn' : '') }, p.paused ? 'Paused' : `Every ${days(p.every_days)}`)),
+    h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),
+    p.last_result === 'failed' && h('div', { class: 'note bad' }, p.last_reason),
+    h('dl', { class: 'facts' },
+      h('div', null, h('dt', null, 'Last print'), h('dd', { title: when(p.last_success) }, p.last_success ? rel(p.last_success) : h('span', { class: 'muted' }, 'Never'))),
+      h('div', null, h('dt', null, 'Next print'), h('dd', null, nextText(p))),
+      h('div', null, h('dt', null, 'Hours'), h('dd', null, p.allowed_hours === '00:00-23:59' ? 'Any time' : p.allowed_hours))),
+    inkBars(info.inks),
+    actionButtons(p));
+}
+
+async function pageDetail(id) {
+  const render = async () => {
+    const [p, hist] = await Promise.all([api(`printers/${enc(id)}`), api(`printers/${enc(id)}/history`)]);
+    const st = statusOf(p);
+    const info = p.printer || {};
+    const preview = h('img', { src: `api/printers/${enc(id)}/page.svg`, alt: 'Preview of the test page' });
+    app.replaceChildren(
+      h('a', { class: 'back', href: '#/' }, '← All printers'),
+      h('div', { class: 'page-head' },
+        h('div', null, h('h1', null, p.name), h('p', { class: 'sub muted' }, info.model || '', info.model ? ' · ' : '', p.uri))),
+      h('div', { class: 'stack' },
+        h('div', { class: 'card' },
+          h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),
+          p.last_result === 'failed' && h('div', { class: 'note bad' }, p.last_reason),
+          inkBars(info.inks),
+          actionButtons(p, { detail: true }),
+          p.printer_checked && h('p', { class: 'hint' }, 'Printer status from ', h('span', { title: when(p.printer_checked) }, rel(p.printer_checked)), '.')),
+        h('div', { class: 'grid-2' },
+          h('section', { class: 'card' },
+            h('h2', null, 'Schedule'),
+            h('dl', { class: 'kv' },
+              h('dt', null, 'Prints every'), h('dd', null, days(p.every_days)),
+              h('dt', null, 'Allowed hours'), h('dd', null, p.allowed_hours === '00:00-23:59' ? 'Any time' : p.allowed_hours),
+              h('dt', null, 'Last print'), h('dd', null, p.last_success ? `${when(p.last_success)} (${rel(p.last_success)})` : 'Never'),
+              h('dt', null, 'Next print'), h('dd', null, nextText(p)),
+              h('dt', null, 'Test page'), h('dd', null, p.page === 'full' ? 'Full page' : 'Strip'),
+              h('dt', null, 'Paper'), h('dd', null, p.media === 'auto' ? `Whatever is loaded${info.media ? ` (${paperName(info.media)})` : ''}` : paperName(p.media)))),
+          h('section', { class: 'card' },
+            h('h2', null, 'Test page'),
+            h('div', { class: 'preview' }, preview),
+            h('p', { class: 'hint' }, h('a', { href: `api/printers/${enc(id)}/page.pdf`, target: '_blank', rel: 'noopener' }, 'Open as PDF')))),
+        h('section', { class: 'card' },
+          h('h2', null, 'History'),
+          hist.length ? historyTable(hist) : h('p', { class: 'muted' }, 'Nothing yet.'))));
+  };
+  await render();
+  startRefresh(() => render().catch(() => {}), 10000);
+}
+
+function paperName(media) {
+  const m = Array.isArray(media) ? media[0] : media;
+  return PAPER[m] || m || '';
+}
+
+function historyTable(rows) {
+  const badge = (r) => {
+    if (r.result === 'printed') return h('span', { class: 'badge ok' }, r.kind === 'print' || !r.kind ? 'Printed' : 'Done');
+    if (r.result === 'failed') return h('span', { class: 'badge bad' }, 'Failed');
+    return h('span', { class: 'badge warn' }, r.result === 'deferred' ? 'Postponed' : r.result);
+  };
+  return h('div', { class: 'table-wrap' }, h('table', null,
+    h('thead', null, h('tr', null, ['When', 'What', 'Result', 'Details'].map((t) => h('th', null, t)))),
+    h('tbody', null, rows.map((r) => h('tr', null,
+      h('td', { class: 'nowrap', title: r.first_time ? `First: ${when(r.first_time)}` : null }, when(r.time)),
+      h('td', null, KIND[r.kind || 'print'] || r.kind, h('div', { class: 'muted small' }, r.trigger === 'schedule' ? 'Scheduled' : 'Manual')),
+      h('td', null, badge(r)),
+      h('td', null,
+        r.result === 'printed' ? '' : r.reason,
+        r.count > 1 ? h('div', { class: 'muted small' }, `${r.count} times since ${when(r.first_time)}`) : null,
+        r.duration_s != null ? h('div', { class: 'muted small' }, `${Math.round(r.duration_s)} s${r.job_id ? ` · job ${r.job_id}` : ''}`) : null))))));
+}
+
+// ------------------------------------------------------------------ add / edit
+
+function normaliseUri(mode, text) {
+  const t = text.trim();
+  if (!t || /^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return t;
+  if (mode === 'ipp') return t.includes('/') ? `ipp://${t}` : `ipp://${t}/ipp/print`;
+  return `ipp://${t}`;
+}
+
+async function pageEdit(id) {
+  const isNew = id == null;
+  const p = isNew
+    ? { name: '', mode: 'ipp', uri: '', every_days: 7, allowed_hours: '09:00-20:00', page: 'strip', media: 'auto', paused: false, overdue_after_days: 3 }
+    : await api(`printers/${enc(id)}`);
+
+  const anyTime = p.allowed_hours === '00:00-23:59' || p.allowed_hours === '00:00-24:00';
+  const [startH, endH] = anyTime ? ['09:00', '20:00'] : p.allowed_hours.split('-');
+
+  const f = {
+    name: h('input', { type: 'text', id: 'f-name', value: p.name, required: true, maxlength: 80, autocomplete: 'off', placeholder: 'e.g. Office EcoTank' }),
+    mode: h('select', { id: 'f-mode' }, Object.entries(MODES).map(([v, t]) => h('option', { value: v, selected: v === p.mode }, t))),
+    uri: h('input', { type: 'text', id: 'f-uri', value: p.uri, required: true, autocomplete: 'off', spellcheck: 'false', inputmode: 'url' }),
+    every: h('input', { type: 'number', id: 'f-every', value: p.every_days, min: 0.5, max: 90, step: 0.5, required: true }),
+    start: h('input', { type: 'time', id: 'f-start', value: startH, 'aria-label': 'From' }),
+    end: h('input', { type: 'time', id: 'f-end', value: endH === '23:59' ? '23:59' : endH, 'aria-label': 'Until' }),
+    any: h('input', { type: 'checkbox', id: 'f-any', checked: anyTime }),
+    media: h('select', { id: 'f-media' }, ['auto', 'na_letter_8.5x11in', 'iso_a4_210x297mm']
+      .concat(['auto', 'na_letter_8.5x11in', 'iso_a4_210x297mm'].includes(p.media) ? [] : [p.media])
+      .map((m) => h('option', { value: m, selected: m === p.media }, PAPER[m] || m))),
+    paused: h('input', { type: 'checkbox', id: 'f-paused', checked: p.paused }),
+    overdue: h('input', { type: 'number', id: 'f-overdue', value: p.overdue_after_days, min: 0, max: 90, step: 0.5 }),
+    id: h('input', { type: 'text', id: 'f-id', value: '', maxlength: 40, pattern: '[a-z0-9][a-z0-9_-]*', placeholder: 'made from the name', autocomplete: 'off' }),
+  };
+  const pageRadios = ['strip', 'full'].map((v) => h('input', { type: 'radio', name: 'page', value: v, checked: p.page === v }));
+
+  const uriHint = h('p', { class: 'hint' });
+  const setUriHint = () => {
+    uriHint.textContent = f.mode.value === 'ipp'
+      ? 'The printer’s IP address, like 192.168.1.50 (best in Docker, where .local names often don’t work). A full ipp:// or ipps:// address also works.'
+      : 'The shared queue on the CUPS server, like ipp://cups-server:631/printers/OfficeInkjet';
+    f.uri.placeholder = f.mode.value === 'ipp' ? '192.168.1.50' : 'ipp://cups-server:631/printers/Queue';
+  };
+  setUriHint();
+  f.mode.addEventListener('change', setUriHint);
+
+  // Interval presets plus any custom value.
+  const presets = [3, 5, 7, 10, 14];
+  const chips = presets.map((n) => h('button', { type: 'button', class: 'chip', 'data-days': n }, `${n} days`));
+  const syncChips = () => chips.forEach((c) => c.setAttribute('aria-pressed', String(Number(c.dataset.days) === Number(f.every.value))));
+  chips.forEach((c) => c.addEventListener('click', () => { f.every.value = c.dataset.days; syncChips(); }));
+  f.every.addEventListener('input', syncChips);
+  syncChips();
+
+  const syncHours = () => { f.start.disabled = f.end.disabled = f.any.checked; };
+  f.any.addEventListener('change', syncHours);
+  syncHours();
+
+  // Preview of the chosen page style (only for saved printers; needs the printer's paper).
+  let previewImg = null;
+  if (!isNew) {
+    previewImg = h('img', { alt: 'Preview of the test page', src: `api/printers/${enc(id)}/page.svg?page=${p.page}` });
+    pageRadios.forEach((r) => r.addEventListener('change', () => { previewImg.src = `api/printers/${enc(id)}/page.svg?page=${r.value}`; }));
+  }
+
+  // "Check printer": talks to the printer, prints nothing.
+  const checkOut = h('div', { class: 'check-result' });
+  const checkBtn = h('button', { type: 'button', class: 'secondary' }, 'Check printer');
+  checkBtn.addEventListener('click', async () => {
+    const uri = normaliseUri(f.mode.value, f.uri.value);
+    if (!uri) { f.uri.focus(); return; }
+    f.uri.value = uri;
+    checkBtn.disabled = true;
+    checkBtn.textContent = 'Checking…';
+    checkOut.replaceChildren(h('p', { class: 'muted small' }, 'Asking the printer… (nothing will print)'));
+    try {
+      const r = await api('check', { method: 'POST', body: { mode: f.mode.value, uri, media: f.media.value } });
+      const info = r.printer || {};
+      checkOut.replaceChildren(h('div', { class: 'note ' + (r.ok ? 'ok' : 'warn') },
+        h('strong', null, r.ok ? `Found ${r.name || 'the printer'}. It’s ready for ClogBot.` : (info.model ? `Found ${r.name || info.model}, but:` : 'Couldn’t use this printer:')),
+        r.problems.length ? h('ul', null, r.problems.map((x) => h('li', null, x))) : null,
+        r.media ? h('div', { class: 'small' }, `Paper: ${paperName(r.media)}`) : null,
+        r.maintenance ? h('div', { class: 'small' }, 'Nozzle check and head cleaning are available.') : null),
+        inkBars(info.inks));
+      if (!f.name.value.trim() && r.name) f.name.value = r.name;
+    } catch (e) {
+      checkOut.replaceChildren(h('div', { class: 'note bad' }, e.message));
+    } finally {
+      checkBtn.disabled = false;
+      checkBtn.textContent = 'Check printer';
+    }
+  });
+
+  const errors = h('div');
+  const field = (label, control, ...extra) => h('div', { class: 'field' }, h('label', { for: control.id }, label), control, ...extra);
+
+  const form = h('form', { class: 'card', novalidate: true },
+    errors,
+    field('Name', f.name),
+    field('Connection', f.mode),
+    h('div', { class: 'field' },
+      h('label', { for: 'f-uri' }, 'Address'),
+      h('div', { class: 'row' }, f.uri, checkBtn),
+      uriHint, checkOut),
+    h('div', { class: 'field' },
+      h('span', { class: 'label' }, 'Print every'),
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Common intervals' }, chips),
+      h('div', { class: 'interval' }, f.every, h('span', null, 'days')),
+      h('p', { class: 'hint' }, 'Any value from 0.5 to 90 days. ClogBot prints when the last successful print is older than this, so a print missed while the printer was off happens as soon as it’s back. Weekly suits most printers; use 3–5 days if yours has clogged before.')),
+    h('div', { class: 'field' },
+      h('span', { class: 'label' }, 'Allowed hours'),
+      h('div', { class: 'hours' }, f.start, h('span', null, 'to'), f.end,
+        h('label', { class: 'check' }, f.any, 'Any time')),
+      h('p', { class: 'hint' }, `Prints only start in this window (timezone: ${(session.info && session.info.timezone) || 'server'}).`)),
+    h('div', { class: 'field' },
+      h('span', { class: 'label' }, 'Test page'),
+      h('div', { class: 'radio-cards' },
+        h('label', { class: 'radio-card' }, pageRadios[0], h('span', null, h('strong', null, 'Strip'), h('span', { class: 'muted small' }, 'Thin colour bands. Uses the least ink.'))),
+        h('label', { class: 'radio-card' }, pageRadios[1], h('span', null, h('strong', null, 'Full page'), h('span', { class: 'muted small' }, 'Big bands. For printers that clog often.')))),
+      previewImg && h('div', { class: 'preview' }, previewImg)),
+    field('Paper', f.media, h('p', { class: 'hint' }, 'ClogBot reads the loaded paper from the printer, so it never stops at a paper-size prompt.')),
+    h('div', { class: 'field' }, h('label', { class: 'check' }, f.paused, 'Pause the schedule'), h('p', { class: 'hint' }, 'Manual prints still work while paused.')),
+    h('details', { class: 'advanced' },
+      h('summary', null, 'Advanced'),
+      field('Overdue warning after (days)', f.overdue, h('p', { class: 'hint' }, 'Sends an “overdue” webhook when a print is this late, for example because the printer was off.')),
+      isNew && field('ID', f.id, h('p', { class: 'hint' }, 'Used in the API and webhook. Lowercase letters, digits, - and _. Can’t be changed later.'))),
+    h('div', { class: 'form-actions' },
+      h('div', { class: 'actions' },
+        h('button', { type: 'submit' }, isNew ? 'Add printer' : 'Save'),
+        h('a', { class: 'button secondary', href: isNew ? '#/' : `#/printer/${enc(id)}` }, 'Cancel')),
+      !isNew && h('button', { type: 'button', class: 'ghost-danger', onclick: () => removePrinter(p) }, 'Remove printer')));
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    f.uri.value = normaliseUri(f.mode.value, f.uri.value);
+    const body = {
+      name: f.name.value.trim(),
+      mode: f.mode.value,
+      uri: f.uri.value,
+      every_days: Number(f.every.value),
+      allowed_hours: f.any.checked ? '00:00-24:00' : `${f.start.value}-${f.end.value}`,
+      page: pageRadios.find((r) => r.checked).value,
+      media: f.media.value,
+      paused: f.paused.checked,
+      overdue_after_days: Number(f.overdue.value || 0),
+    };
+    const local = [];
+    if (!body.name) local.push('Give the printer a name.');
+    if (!body.uri) local.push('Enter the printer’s address.');
+    if (!(body.every_days >= 0.5 && body.every_days <= 90)) local.push('“Print every” must be between 0.5 and 90 days.');
+    if (!f.any.checked && (!f.start.value || !f.end.value)) local.push('Set both allowed hours, or tick “Any time”.');
+    if (isNew && f.id.value.trim()) body.id = f.id.value.trim();
+    if (local.length) { showErrors(errors, local); return; }
+    try {
+      const saved = isNew
+        ? await api('printers', { method: 'POST', body })
+        : await api(`printers/${enc(id)}`, { method: 'PUT', body });
+      toast(isNew ? `Added ${saved.name}` : 'Saved');
+      location.hash = `#/printer/${enc(saved.id)}`;
+    } catch (e) {
+      if (e.status !== 401) showErrors(errors, (e.data && e.data.problems) || [e.message]);
+    }
+  });
+
+  app.replaceChildren(
+    h('a', { class: 'back', href: isNew ? '#/' : `#/printer/${enc(id)}` }, isNew ? '← All printers' : `← ${p.name}`),
+    h('div', { class: 'page-head' }, h('h1', null, isNew ? 'Add a printer' : `Edit ${p.name}`)),
+    form);
+  (isNew ? f.uri : f.name).focus();
+}
+
+function showErrors(box, problems) {
+  box.replaceChildren(h('div', { class: 'note bad' }, h('strong', null, 'Please fix:'), h('ul', null, problems.map((x) => h('li', null, x.replace(/^printer [^:]+: /, ''))))));
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function removePrinter(p) {
+  const ok = await confirmDialog({ title: `Remove ${p.name}?`, body: 'ClogBot stops printing on it and forgets its history. The printer itself isn’t changed.', ok: 'Remove', danger: true });
+  if (!ok) return;
+  try {
+    await api(`printers/${enc(p.id)}`, { method: 'DELETE' });
+    toast(`Removed ${p.name}`);
+    location.hash = '#/';
+  } catch (e) {
+    if (e.status !== 401) toast(e.message, 'bad');
+  }
+}
+
+// ------------------------------------------------------------------ logs, settings
+
+async function pageLogs() {
+  const level = h('select', { 'aria-label': 'Minimum level' }, ['info', 'warning', 'error', 'debug'].map((l) => h('option', { value: l }, l === 'debug' ? 'Everything' : l[0].toUpperCase() + l.slice(1) + (l === 'info' ? '' : ' and worse'))));
+  const box = h('div', { class: 'logs' });
+  const load = async () => {
+    const lines = await api('logs?level=' + level.value);
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.replaceChildren(...(lines.length ? lines.map((l) => h('div', { class: 'log-line' },
+      h('span', { class: 'muted' }, new Date(l.time).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })),
+      h('span', { class: 'lvl-' + l.level }, l.level),
+      h('span', null, l.message))) : [h('p', { class: 'muted center' }, 'No log lines yet.')]));
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  };
+  level.addEventListener('change', load);
+  app.replaceChildren(
+    h('div', { class: 'page-head' }, h('h1', null, 'Logs'), h('div', { class: 'row' }, level)),
+    box,
+    h('p', { class: 'hint' }, 'The last 500 lines since ClogBot started. The full log is in the container output (docker compose logs).'));
+  await load();
+  box.scrollTop = box.scrollHeight;
+  startRefresh(() => load().catch(() => {}), 5000);
+}
+
+async function pageSettings() {
+  const s = await api('settings');
+  const row = (k, v) => [h('dt', null, k), h('dd', null, v)];
+  app.replaceChildren(
+    h('div', { class: 'page-head' }, h('h1', null, 'Settings')),
+    h('div', { class: 'card' },
+      h('dl', { class: 'kv' },
+        row('Version', s.version),
+        row('Timezone', s.timezone),
+        row('Webhook', s.webhook || h('span', { class: 'muted' }, 'Not set')),
+        row('Checks every', `${s.check_interval_minutes} minutes`),
+        row('Gap between printers', `${s.stagger_minutes} minutes`),
+        row('Job timeout', `${s.job_timeout_minutes} minutes`),
+        row('Web admin login', s.auth === 'disabled' ? 'Off' : 'Password'),
+        row('Config folder', h('code', null, s.config_dir))),
+      h('p', { class: 'hint' }, 'These come from environment variables (CLOGBOT_*, TZ) or clogbot.yaml in the config folder. Change them there and restart ClogBot.')));
+}
+
+// ------------------------------------------------------------------ login and routing
+
+function showLogin() {
+  clearInterval(refreshTimer);
+  document.getElementById('nav').hidden = true;
+  const info = session.info || {};
+  if (info.auth === 'unconfigured') {
+    app.replaceChildren(h('div', { class: 'card login' },
+      h('h1', null, 'Set an admin password'),
+      h('p', null, 'The web admin needs a password before anyone can use it. Add it to your docker-compose.yml and restart:'),
+      h('pre', null, 'environment:\n  CLOGBOT_ADMIN_PASSWORD: "choose-a-long-password"'),
+      h('p', { class: 'hint' }, 'To run without a login on a trusted network, set CLOGBOT_AUTH: "disabled" instead.')));
+    return;
+  }
+  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true });
+  const err = h('div');
+  const btn = h('button', { type: 'submit' }, 'Sign in');
+  const form = h('form', { class: 'card login' },
+    h('h1', null, 'Sign in'),
+    h('p', { class: 'muted' }, 'Enter the ClogBot admin password.'),
+    err,
+    h('div', { class: 'field' }, h('label', { for: 'pw' }, 'Password'), pw),
+    btn);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    try {
+      await api('login', { method: 'POST', body: { password: pw.value } });
+      await boot();
+    } catch (e) {
+      err.replaceChildren(h('div', { class: 'note bad' }, e.message));
+      pw.select();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  app.replaceChildren(form);
+  pw.focus();
+}
+
+async function route() {
+  clearInterval(refreshTimer);
+  if (!session.info || !session.info.signed_in) return showLogin();
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const section = parts[0] === 'logs' ? 'logs' : parts[0] === 'settings' ? 'settings' : 'printers';
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === section));
+  try {
+    if (!parts.length) await pagePrinters();
+    else if (parts[0] === 'add') await pageEdit(null);
+    else if (parts[0] === 'printer' && parts[1]) await (parts[2] === 'edit' ? pageEdit(parts[1]) : pageDetail(parts[1]));
+    else if (parts[0] === 'logs') await pageLogs();
+    else if (parts[0] === 'settings') await pageSettings();
+    else location.hash = '#/';
+  } catch (e) {
+    if (e.status === 401) return;
+    app.replaceChildren(h('div', { class: 'card empty' }, h('h2', null, e.status === 404 ? 'Not found' : 'Something went wrong'), h('p', { class: 'muted' }, e.message), h('a', { class: 'button secondary', href: '#/' }, 'Back to printers')));
+  }
+}
+
+async function boot() {
+  try {
+    session.info = await api('session');
+  } catch (e) {
+    app.replaceChildren(h('div', { class: 'card empty' }, h('h2', null, 'Can’t reach ClogBot'), h('p', { class: 'muted' }, e.message)));
+    return;
+  }
+  if (session.info.signed_in) {
+    try { Object.assign(session.info, { timezone: (await api('settings')).timezone }); } catch { /* not essential */ }
+  }
+  document.getElementById('nav').hidden = !session.info.signed_in;
+  document.getElementById('signout').hidden = session.info.auth === 'disabled';
+  route();
+}
+
+document.getElementById('signout').addEventListener('click', async () => {
+  try { await api('logout', { method: 'POST' }); } catch { /* ignore */ }
+  session.info.signed_in = false;
+  showLogin();
+});
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
+boot();

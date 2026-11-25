@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClogBot</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><img src="assets/icon.svg" alt="" width="26" height="26"> ClogBot</a>
+    <nav id="nav" hidden>
+      <a href="#/" data-nav="printers">Printers</a>
+      <a href="#/logs" data-nav="logs">Logs</a>
+      <a href="#/settings" data-nav="settings">Settings</a>
+      <button type="button" class="link" id="signout" hidden>Sign out</button>
+    </nav>
+  </header>
+  <main id="app" aria-live="polite"><p class="muted center">Loading…</p></main>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <div id="confirm-body"></div>
+      <div class="actions">
+        <button value="cancel" class="secondary">Cancel</button>
+        <button value="ok" id="confirm-ok">OK</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

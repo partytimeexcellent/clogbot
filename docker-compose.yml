@@ -1,0 +1,17 @@
+services:
+  clogbot:
+    build: .
+    # image: ghcr.io/<owner>/clogbot:latest   # once images are published
+    container_name: clogbot
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config:/config
+    environment:
+      - TZ=America/New_York          # your timezone; schedules use it
+      # Web admin password. Put CLOGBOT_ADMIN_PASSWORD=... in a .env file next to this one.
+      - CLOGBOT_ADMIN_PASSWORD=${CLOGBOT_ADMIN_PASSWORD:-}
+      # - CLOGBOT_AUTH=disabled      # no login at all; only on a network you trust
+      # - CLOGBOT_API_TOKEN=...      # optional; otherwise one is created in ./config/api_token
+      # - CLOGBOT_WEBHOOK_URL=https://ntfy.sh/your-topic

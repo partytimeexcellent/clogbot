@@ -1,0 +1,69 @@
+# ClogBot
+
+Keeps idle inkjet printers from clogging by printing a small colour page on a schedule.
+
+- Works with AirPrint / IPP Everywhere printers with no drivers, and with printers shared by another CUPS server. USB and driver printers are coming.
+- Handles several printers, each with its own schedule
+- Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back
+- Never prints twice: jobs are tracked to completion and cancelled before any retry
+- Web admin: add and edit printers, choose any interval, see ink levels and history
+- Epson nozzle check and head cleaning from the web admin, over the network
+- REST API and webhook. MQTT and the Home Assistant app are coming.
+
+**Status:** phase 2 (web admin). See [docs/PLAN.md](docs/PLAN.md).
+
+## Quick start (Docker)
+
+```bash
+echo 'CLOGBOT_ADMIN_PASSWORD=choose-a-long-password' > .env
+docker compose up -d --build
+```
+
+Open `http://<server>:8080`, sign in, and add your printer by its IP address. "Check printer" talks to the printer without printing anything.
+
+You can also write `config/printers.yaml` by hand while ClogBot is stopped; see `config.example/printers.yaml`.
+
+On first start ClogBot creates an API token in `config/api_token`. The file belongs to root (the container runs as root for CUPS), so read it through the container:
+
+```bash
+TOKEN=$(docker compose exec clogbot cat /config/api_token)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/status
+curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/printers/ecotank/print?wait=true"
+```
+
+## API
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/health` | Liveness check (no token needed) |
+| GET | `/api/status` | All printers: last print, next due, ink levels |
+| GET | `/api/printers/{id}` | One printer |
+| GET | `/api/printers/{id}/history` | Past prints, newest first |
+| POST | `/api/printers/{id}/print` | Print now. Add `?wait=true` to wait for the result. |
+| POST | `/api/printers/{id}/refresh` | Re-read the printer's status and ink levels |
+| POST | `/api/printers/{id}/identify` | Make the printer flash or beep |
+| GET | `/api/printers/{id}/page.pdf` or `page.svg` | Preview the test page |
+| POST | `/api/printers` | Add a printer (JSON, same fields as printers.yaml) |
+| PUT | `/api/printers/{id}` | Change a printer's settings (only the fields you send) |
+| DELETE | `/api/printers/{id}` | Remove a printer |
+| POST | `/api/check` | Test `{"mode", "uri"}` without printing |
+| POST | `/api/printers/{id}/nozzle-check` | Epson only: print a nozzle check pattern |
+| POST | `/api/printers/{id}/clean-heads` | Epson only: clean the print head (at most 2 per 6 hours) |
+
+## Webhook
+
+Set `CLOGBOT_WEBHOOK_URL` to receive a JSON POST for the events `printed`, `failed` and `overdue`:
+
+```json
+{"event": "printed", "printer_id": "ecotank", "printer_name": "EcoTank ET-2800",
+ "time": "2026-11-23T10:00:00-05:00", "reason": "printed", "trigger": "schedule", "job_id": 12}
+```
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+```
+
+Tests marked `simulator` use CUPS's `ippeveprinter` (included with macOS and the `cups-ipp-utils` package) to exercise real IPP print jobs.

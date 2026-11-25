@@ -1,0 +1,22 @@
+# Copy this file to config/printers.yaml and edit it.
+#
+# Use the printer's IP address (give it a fixed address in your router):
+# ".local" names don't resolve inside Docker containers.
+
+- id: ecotank                 # lowercase letters, digits, - or _
+  name: EcoTank ET-2800
+  mode: ipp                   # ipp: AirPrint / IPP Everywhere printer
+  uri: ipp://192.168.1.50/ipp/print
+  every_days: 7               # print when the last good print is older than this
+  allowed_hours: "09:00-20:00"
+  page: strip                 # strip (four 10 mm bands) or full (four 40 mm bands)
+  media: auto                 # auto = whatever paper the printer reports as loaded
+  overdue_after_days: 3       # send an "overdue" event this long after a missed print
+  paused: false
+
+# A printer shared by another CUPS server:
+# - id: office
+#   name: Office inkjet
+#   mode: cups_remote
+#   uri: ipp://cups-server:631/printers/OfficeInkjet
+#   every_days: 5
