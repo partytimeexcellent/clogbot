@@ -1,4 +1,9 @@
-# ClogBot
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/clogbot-logo-dark.svg">
+    <img src="docs/images/clogbot-logo.svg" alt="ClogBot" width="420">
+  </picture>
+</h1>
 
 Keeps idle inkjet printers from clogging by printing a small colour page on a schedule.
 
@@ -7,6 +12,8 @@ Keeps idle inkjet printers from clogging by printing a small colour page on a sc
 - Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back
 - Never prints twice: jobs are tracked to completion and cancelled before any retry
 - Web admin: add and edit printers, choose any interval, see ink levels and history
+- Choose how much ink each print uses: light, standard, heavy or a full page
+- Ten test page designs (chevrons, honeycomb, sunburst…) to rotate through, or plain bars. Each uses exactly the same ink as the bars at the chosen level and ends with a solid strip for spotting clogs
 - Epson nozzle check and head cleaning from the web admin, over the network
 - REST API and webhook. MQTT and the Home Assistant app are coming.
 

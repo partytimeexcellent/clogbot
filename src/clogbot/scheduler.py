@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable
 
-from . import epson
+from . import designs, epson
 from . import events as ev
 from .config import PrinterConfig, Settings
 from .runner import DEFERRED, FAILED, PRINTED, Outcome, Runner, printer_summary
@@ -202,6 +202,11 @@ class Scheduler:
         finally:
             self._running.pop(printer_id, None)
 
+    def next_design(self, printer_id: str) -> str:
+        """The design the printer's next test page will use (before any paper-size fallback)."""
+        printer = self.printers[printer_id]
+        return designs.next_design(printer.designs, self.store.get(printer_id).design_turn)
+
     async def refresh_status(self, printer_id: str) -> PrinterState:
         """Ask the printer for its current status (ink levels etc.) without printing."""
         printer = self.printers[printer_id]
@@ -216,9 +221,10 @@ class Scheduler:
         try:
             await self._wait_for_stagger()
             now = self.clock()
-            log.info("%s: starting %s maintenance print", printer.id, trigger)
+            design = self.next_design(printer.id)
+            log.info("%s: starting %s maintenance print (%s)", printer.id, trigger, design)
             try:
-                outcome = await self.runner.run(printer, now=now)
+                outcome = await self.runner.run(printer, now=now, design=design)
             except Exception as exc:  # noqa: BLE001 - never let one printer kill the scheduler
                 log.exception("%s: unexpected error", printer.id)
                 outcome = Outcome(FAILED, f"internal error: {exc}")
@@ -253,9 +259,12 @@ class Scheduler:
             job_id=outcome.job_id,
             duration_s=outcome.duration_s,
             printer_info=outcome.printer_info,
+            design=outcome.design,
         )
         await self.store.save()
         details = {"reason": outcome.reason, "trigger": trigger, "job_id": outcome.job_id}
+        if outcome.design:
+            details["design"] = outcome.design
         if outcome.result == PRINTED:
             self.events.emit(ev.PRINTED, printer.id, printer.name, when, **details)
         elif outcome.result == FAILED:

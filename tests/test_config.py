@@ -9,7 +9,7 @@ def test_minimal_printer_gets_defaults():
     [p] = parse_printers([{"id": "eco", "uri": "ipp://192.168.1.5/ipp/print"}])
     assert p.mode == "ipp"
     assert p.every_days == 7
-    assert p.page == "strip"
+    assert p.page == "standard"
     assert p.media == "auto"
     assert str(p.allowed_hours) == "09:00-20:00"
     assert p.cups_queue == "clogbot-eco"
@@ -93,3 +93,11 @@ def test_webhook_url_validation(tmp_path, url, ok):
 def test_bad_timezone(tmp_path):
     with pytest.raises(ConfigError, match="unknown timezone"):
         load_settings({"CLOGBOT_CONFIG_DIR": str(tmp_path), "TZ": "Mars/Olympus"})
+
+
+def test_old_strip_page_becomes_standard_ink():
+    [p] = parse_printers([{"id": "eco", "uri": "ipp://192.168.1.5/ipp/print", "page": "strip"}])
+    assert p.page == "standard" and p.to_dict()["page"] == "standard"
+    for level in ("light", "heavy", "full"):
+        [p] = parse_printers([{"id": "eco", "uri": "ipp://192.168.1.5/ipp/print", "page": level}])
+        assert p.page == level

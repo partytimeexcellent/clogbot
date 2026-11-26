@@ -27,6 +27,7 @@ class HistoryEntry:
     count: int = 1  # identical repeats (e.g. "offline" every hour) are merged
     first_time: str | None = None
     kind: str = "print"  # print, nozzle_check or head_cleaning
+    design: str | None = None  # which test page design printed
 
 
 @dataclass
@@ -40,6 +41,7 @@ class PrinterState:
     printer_info: dict[str, Any] = field(default_factory=dict)
     printer_info_time: str | None = None
     history: list[HistoryEntry] = field(default_factory=list)
+    design_turn: int = 0  # position in the design rotation; moves on after each good print
 
     @property
     def last_success_dt(self) -> datetime | None:
@@ -96,6 +98,7 @@ class StateStore:
         job_id: int | None = None,
         duration_s: float | None = None,
         printer_info: dict[str, Any] | None = None,
+        design: str | None = None,
     ) -> PrinterState:
         s = self.get(printer_id)
         stamp = when.isoformat(timespec="seconds")
@@ -104,6 +107,7 @@ class StateStore:
         s.last_reason = reason
         if result == "printed":
             s.last_success = stamp
+            s.design_turn += 1
             s.consecutive_failures = 0
             s.overdue_notified = False
         elif result == "failed":
@@ -125,6 +129,7 @@ class StateStore:
                 trigger=trigger,
                 job_id=job_id,
                 duration_s=round(duration_s, 1) if duration_s is not None else None,
+                design=design,
             )
         )
         del s.history[:-HISTORY_LIMIT]

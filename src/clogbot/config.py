@@ -21,9 +21,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
 
+from . import designs as designs_mod
+
 MODES_AVAILABLE = ("ipp", "cups_remote")
 MODES_PLANNED = ("usb", "driver")
-PAGES = ("strip", "full")
+PAGES = ("light", "standard", "heavy", "full")  # ink per print, see page.INK_MM2
+PAGE_ALIASES = {"strip": "standard"}  # names from before ink levels
 MIN_EVERY_DAYS = 0.5
 MAX_EVERY_DAYS = 90
 AUTH_MODES = ("password", "disabled")
@@ -75,7 +78,8 @@ class PrinterConfig:
     uri: str
     every_days: float = 7
     allowed_hours: AllowedHours = field(default_factory=lambda: AllowedHours.parse("09:00-20:00"))
-    page: str = "strip"
+    page: str = "standard"
+    designs: tuple[str, ...] = designs_mod.DEFAULT_DESIGNS  # rotated through on strip pages
     media: str = "auto"
     overdue_after_days: float = 3
     skip_if_used: bool = False
@@ -95,6 +99,7 @@ class PrinterConfig:
             "every_days": self.every_days,
             "allowed_hours": str(self.allowed_hours),
             "page": self.page,
+            "designs": list(self.designs),
             "media": self.media,
             "overdue_after_days": self.overdue_after_days,
             "skip_if_used": self.skip_if_used,
@@ -224,9 +229,12 @@ def parse_printers(data: Any) -> list[PrinterConfig]:
         elif problem := validate_printer_uri(mode, uri):
             problems.append(f"{where}: {problem}")
 
-        page = str(raw.get("page", "strip"))
+        page = str(raw.get("page", "standard"))
+        page = PAGE_ALIASES.get(page, page)
         if page not in PAGES:
             problems.append(f"{where}: page must be one of {', '.join(PAGES)}, got {page!r}")
+
+        chosen = _as_designs(raw.get("designs", list(designs_mod.DEFAULT_DESIGNS)), f"{where}: designs", problems)
 
         try:
             hours = AllowedHours.parse(str(raw.get("allowed_hours", "09:00-20:00")))
@@ -243,6 +251,7 @@ def parse_printers(data: Any) -> list[PrinterConfig]:
                 every_days=_as_number(raw.get("every_days", 7), f"{where}: every_days", problems, MIN_EVERY_DAYS, MAX_EVERY_DAYS),
                 allowed_hours=hours,
                 page=page,
+                designs=chosen,
                 media=str(raw.get("media", "auto")),
                 overdue_after_days=_as_number(
                     raw.get("overdue_after_days", 3), f"{where}: overdue_after_days", problems, 0, 90
@@ -254,6 +263,22 @@ def parse_printers(data: Any) -> list[PrinterConfig]:
     if problems:
         raise ConfigError(problems)
     return printers
+
+
+def _as_designs(value: Any, where: str, problems: list[str]) -> tuple[str, ...]:
+    """A non-empty list of known design ids, returned in catalogue order without repeats."""
+    if isinstance(value, str):
+        value = [v.strip() for v in value.split(",")]
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+        problems.append(f"{where} must be a list of design names")
+        return designs_mod.DEFAULT_DESIGNS
+    unknown = [v for v in value if v not in designs_mod.DESIGN_IDS]
+    if unknown:
+        problems.append(f"{where}: unknown design {unknown[0]!r}; choose from {', '.join(designs_mod.DESIGN_IDS)}")
+    chosen = tuple(d for d in designs_mod.DESIGN_IDS if d in value)
+    if not chosen and not unknown:
+        problems.append(f"{where}: choose at least one design")
+    return chosen or designs_mod.DEFAULT_DESIGNS
 
 
 def load_printers(path: Path) -> list[PrinterConfig]:

@@ -38,10 +38,19 @@ Every job goes through a CUPS instance inside the container. It listens on a uni
 5. **Timeout:** cancel the job before retrying, so the page never prints twice.
 
 ## The test page
-- Full-width solid cyan, magenta, yellow and black bands, tall enough to cover a whole print-head pass.
-- A small timestamp and the printer name.
+- The ClogBot logo (10 mm tall, in pure inks), the printer name, time, ink level and design.
+- Solid cyan, magenta, yellow and black bands, tall enough to cover a whole print-head pass.
 - Rendered in sRGB at the printer's resolution (360 dpi for the ET-2800), inside the reported margins.
-- Two sizes: `strip` (a band across the top of the page) and `full`.
+- Four ink levels (`page:`), each an exact amount of every ink, logo included: `light`
+  (1000 mm²), `standard` (2000 mm², the same as one 10 × 200 mm band), `heavy` (4000 mm²)
+  and `full` (8000 mm², big bands). The old name `strip` means `standard`.
+- Pages below `full` rotate through decorative designs (`designs.py`), chosen per printer
+  with checkboxes in the web admin. Every design puts down the level's ink, uses only
+  full-strength C/M/Y/K, has no part narrower than 5 mm, and ends with a solid check strip
+  for spotting gaps. More ink adds rows, rings or copies rather than fattening shapes. The
+  logo's ink comes off the check strip (or the end of each bar). A design that can't keep
+  these rules at a level (Target at light), full pages, and paper narrower or shorter than
+  a design print plain bars. The rotation moves on only after a successful print.
 - Custom page: an uploaded PNG or JPEG only. No PDFs, so Ghostscript never runs on untrusted input.
 
 ## Scheduling
@@ -90,7 +99,7 @@ IPP has no maintenance operation, but Epson printers accept their own remote-mod
   uri: ipps://EPSONXXXXXX.local:631/ipp/print
   every_days: 7
   allowed_hours: "09:00-20:00"
-  page: strip
+  page: standard
   skip_if_used: false
 - id: office
   name: Office inkjet

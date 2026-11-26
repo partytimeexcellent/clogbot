@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable
 
 from . import epson, ipp
 from .config import PrinterConfig
-from .page import Media, media_from_keyword, render_pdf
+from .page import Media, media_from_keyword, render_pdf, resolve_design
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +62,7 @@ class Outcome:
     job_id: int | None = None
     duration_s: float | None = None
     printer_info: dict[str, Any] = field(default_factory=dict)
+    design: str | None = None  # the test page design that was sent
 
 
 class PrinterProblem(Exception):
@@ -198,7 +199,7 @@ class Runner:
         attrs = await self.client(printer.uri).get_printer_attributes(PREFLIGHT_ATTRS)
         return attrs
 
-    async def run(self, printer: PrinterConfig, *, now: datetime) -> Outcome:
+    async def run(self, printer: PrinterConfig, *, now: datetime, design: str = "bars") -> Outcome:
         started = time.monotonic()
         info: dict[str, Any] = {}
         try:
@@ -222,17 +223,20 @@ class Runner:
             client = self.client(target)
 
             # 3. Submit.
-            pdf = render_pdf(media, printer.page, printer.name, now)
+            design = resolve_design(media, printer.page, design)
+            pdf = render_pdf(media, printer.page, printer.name, now, design)
             try:
                 job_id, _ = await client.print_job(
                     pdf, "application/pdf", f"ClogBot maintenance {now:%Y-%m-%d}", job_attributes(media)
                 )
             except ipp.IPPError as exc:
                 raise PrinterProblem(f"printer rejected the job ({exc})") from exc
-            log.info("%s: job %s submitted (%s, %s)", printer.id, job_id, media.keyword, printer.page)
+            log.info("%s: job %s submitted (%s, %s, %s)", printer.id, job_id, media.keyword, printer.page, design)
 
             # 4. Track until the job is really finished.
-            return await self._track(printer, client, job_id, started, info)
+            outcome = await self._track(printer, client, job_id, started, info)
+            outcome.design = design
+            return outcome
         except PrinterProblem as problem:
             result = DEFERRED if problem.deferred else FAILED
             return Outcome(result, problem.reason, duration_s=time.monotonic() - started, printer_info=info)

@@ -59,7 +59,7 @@ class FakeRunner:
         self.runs = 0
         self.gate: asyncio.Event | None = None
 
-    async def run(self, printer, *, now):
+    async def run(self, printer, *, now, design="bars"):
         self.runs += 1
         if self.gate:
             await self.gate.wait()
@@ -181,7 +181,7 @@ async def test_prints_are_staggered(tmp_path):
 async def test_unexpected_runner_error_is_recorded(tmp_path):
     sched, store, emitted, _, _ = make(tmp_path, [Outcome(PRINTED, "printed")])
 
-    async def boom(printer, *, now):
+    async def boom(printer, *, now, design="bars"):
         raise RuntimeError("kaput")
 
     sched.runner.run = boom
@@ -198,3 +198,25 @@ async def test_tick_refreshes_status_of_printers_that_are_not_due(tmp_path):
     assert sched.runner.runs == 0
     info = store.get("eco").printer_info
     assert info["state"] == "idle" and info["inks"][0]["level"] == 26
+
+
+async def test_designs_rotate_after_each_good_print(tmp_path):
+    p = printer(designs=["dots", "chevrons"])
+    sched, store, _emitted, _clock, _sleeps = make(
+        tmp_path, [Outcome(PRINTED, "ok"), Outcome(FAILED, "jam"), Outcome(PRINTED, "ok"), Outcome(PRINTED, "ok")], printers=[p]
+    )
+    seen = []
+    real_run = sched.runner.run
+
+    async def run(printer, *, now, design="bars"):
+        seen.append(design)
+        outcome = await real_run(printer, now=now, design=design)
+        return Outcome(outcome.result, outcome.reason, design=design)
+
+    sched.runner.run = run
+    for _ in range(4):
+        await sched.print_now("eco")
+    # Catalogue order, and a failed print doesn't use up its design: it's tried again.
+    assert seen == ["chevrons", "dots", "dots", "chevrons"]
+    assert [h.design for h in store.get("eco").history] == seen
+    assert sched.next_design("eco") == "dots"

@@ -40,7 +40,7 @@ class StubRunner:
         self.maintained = []
         self.gate: asyncio.Event | None = None
 
-    async def run(self, printer, *, now):
+    async def run(self, printer, *, now, design="bars"):
         return Outcome(PRINTED, "printed", job_id=9)
 
     async def status(self, printer):
@@ -244,6 +244,40 @@ async def test_edit_printer_custom_interval_and_pause(client, setup):
     assert (await client.put("/api/printers/eco", json={"id": "other"}, headers=CSRF)).status == 400
 
 
+async def test_choose_designs_and_preview_them(client, setup):
+    r = await client.get("/api/designs")
+    cat = await r.json()
+    assert cat["designs"][0]["id"] == "bars" and len(cat["designs"]) == 11
+    assert "bars" not in cat["default"] and len(cat["default"]) == 10
+    assert [lv["id"] for lv in cat["levels"]] == ["light", "standard", "heavy", "full"]
+    by_id = {d["id"]: d for d in cat["designs"]}
+    assert by_id["target"]["levels"] == ["standard", "heavy"]
+    assert by_id["dots"]["levels"] == ["light", "standard", "heavy"]
+
+    r = await client.put("/api/printers/eco", json={"designs": ["dots", "bars"]}, headers=CSRF)
+    body = await r.json()
+    assert r.status == 200 and body["designs"] == ["bars", "dots"] and body["next_design"] == "bars"
+    assert setup["sched"].printers["eco"].designs == ("bars", "dots")
+
+    for bad in ([], ["glitter"], "nope"):
+        r = await client.put("/api/printers/eco", json={"designs": bad}, headers=CSRF)
+        assert r.status == 400, bad
+
+    r = await client.get("/api/designs/honeycomb.svg")
+    assert r.status == 200 and r.content_type == "image/svg+xml" and "<path" in await r.text()
+    assert (await client.get("/api/designs/glitter.svg")).status == 404
+    r = await client.get("/api/printers/eco/page.svg?design=arches")
+    assert "Arches" in await r.text()
+
+    r = await client.put("/api/printers/eco", json={"page": "heavy"}, headers=CSRF)
+    assert r.status == 200 and (await r.json())["page"] == "heavy"
+    r = await client.get("/api/printers/eco/page.svg?design=arches")
+    assert "Heavy ink" in await r.text()
+    r = await client.get("/api/printers/eco/page.svg?design=dots&page=strip")
+    assert "Standard ink" in await r.text()
+    assert (await client.put("/api/printers/eco", json={"page": "huge"}, headers=CSRF)).status == 400
+
+
 async def test_delete_printer_removes_queue_and_history(client, setup):
     await client.post("/api/printers/eco/print?wait=true", headers=CSRF)
     assert setup["store"].get("eco").history
@@ -333,3 +367,8 @@ def test_old_history_without_kind_still_loads(tmp_path):
     store = StateStore(path)
     store.load()
     assert store.get("eco").history[0].kind == "print"
+
+
+async def test_assets_are_revalidated_so_upgrades_show_up(client):
+    r = await client.get("/assets/app.js")
+    assert r.status == 200 and r.headers["Cache-Control"] == "no-cache"

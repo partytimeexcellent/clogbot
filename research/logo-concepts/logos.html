@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClogBot Logo Concepts</title>
+<style>
+  :root {
+    --bg: #f4f4f1; --card: #ffffff; --text: #17181b; --muted: #5d6068; --line: #e2e2dc;
+    --c: #00AEEF; --m: #EC008C; --y: #FFF200;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111215; --card: #1b1d22; --text: #ececea; --muted: #a2a5ad; --line: #2c2f36; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header, main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 32px; padding-bottom: 8px; }
+  h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  .inks { display: flex; gap: 6px; margin: 14px 0 0; }
+  .inks span { width: 28px; height: 8px; border-radius: 2px; }
+  main { display: grid; gap: 20px; padding-top: 20px; padding-bottom: 48px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .card h2 small { color: var(--muted); font-weight: 500; font-size: 14px; margin-right: 6px; }
+  .card p { margin: 4px 0 14px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+  .tile {
+    border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line);
+  }
+  /* Fixed tile surfaces: "paper" (white) and "dark" regardless of page theme */
+  .w { background: #ffffff; --k: #16171a; --p: #ffffff; color: #16171a; }
+  .d { background: #16181d; --k: #f5f5f3; --p: #16181d; color: #f5f5f3; border-color: #2c2f36; }
+  .big { width: 172px; height: 172px; }
+  .big svg { width: 140px; height: 140px; }
+  .smalls { display: grid; grid-template-columns: repeat(2, 64px); grid-template-rows: repeat(2, 1fr); gap: 8px; }
+  .smalls .tile { width: 64px; height: 82px; flex-direction: column; gap: 6px; font-size: 11px; }
+  .smalls .tile span { opacity: .6; }
+  .lockups { display: flex; flex-direction: column; gap: 12px; flex: 1 1 300px; min-width: 0; }
+  .lockups .tile { flex: 1; min-height: 80px; justify-content: flex-start; padding: 14px 18px; gap: 12px; }
+  .lockups .tile svg.mk { width: 46px; height: 46px; flex: none; }
+  .wm { font-size: 34px; font-weight: 800; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; }
+  .wm b { font-weight: 800; color: inherit; }
+  .wm i { font-style: normal; font-weight: 500; opacity: .62; }
+  .wm svg.o { width: .68em; height: .68em; vertical-align: -0.05em; margin: 0 .02em; }
+  @media (max-width: 520px) {
+    .big { width: calc(50% - 6px); height: auto; aspect-ratio: 1; }
+    .big svg { width: 80%; height: 80%; }
+    .wm { font-size: 28px; }
+  }
+  footer { max-width: 1080px; margin: 0 auto; padding: 0 16px 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+
+<!-- Mark definitions. Every mark is a 64x64 square. var(--k) = key (black) ink, var(--p) = paper. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <clipPath id="ovC"><circle cx="32" cy="22" r="16"/></clipPath>
+    <clipPath id="ovM"><circle cx="22.5" cy="39" r="16"/></clipPath>
+    <clipPath id="swDisc"><circle cx="32" cy="32" r="26"/></clipPath>
+    <path id="drop" d="M0 0C6 8 11 13 11 19A11 11 0 0 1-11 19C-11 13-6 8 0 0Z"/>
+  </defs>
+
+  <!-- 1 Inkbot: robot with a CMYK visor -->
+  <symbol id="m1" viewBox="0 0 64 64">
+    <path d="M32 14V8" stroke="var(--k)" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="32" cy="6.5" r="4" fill="#EC008C"/>
+    <rect x="3" y="28" width="6" height="14" rx="3" fill="var(--k)"/>
+    <rect x="55" y="28" width="6" height="14" rx="3" fill="var(--k)"/>
+    <rect x="8" y="13" width="48" height="44" rx="11" fill="var(--k)"/>
+    <rect x="13" y="22" width="38" height="19" rx="5" fill="var(--p)"/>
+    <rect x="17" y="25.5" width="6.5" height="12" rx="1.5" fill="#00AEEF"/>
+    <rect x="24.5" y="25.5" width="6.5" height="12" rx="1.5" fill="#EC008C"/>
+    <rect x="32" y="25.5" width="6.5" height="12" rx="1.5" fill="#FFF200"/>
+    <rect x="39.5" y="25.5" width="6.5" height="12" rx="1.5" fill="var(--k)"/>
+    <rect x="25" y="46.5" width="14" height="3.5" rx="1.75" fill="var(--p)"/>
+  </symbol>
+
+  <!-- 2 Ink Clover: four droplets meeting at a point -->
+  <symbol id="m2" viewBox="0 0 64 64">
+    <use href="#drop" fill="#00AEEF" transform="translate(32 32) rotate(180) translate(0 2) scale(.9)"/>
+    <use href="#drop" fill="#EC008C" transform="translate(32 32) rotate(270) translate(0 2) scale(.9)"/>
+    <use href="#drop" fill="#FFF200" transform="translate(32 32) translate(0 2) scale(.9)"/>
+    <use href="#drop" fill="var(--k)" transform="translate(32 32) rotate(90) translate(0 2) scale(.9)"/>
+  </symbol>
+
+  <!-- 3 Nozzle Check: print head firing four drops, with a pass tick -->
+  <symbol id="m3" viewBox="0 0 64 64">
+    <rect x="8" y="7" width="48" height="25" rx="6" fill="var(--k)"/>
+    <rect x="12" y="29" width="40" height="7" rx="2" fill="var(--k)"/>
+    <path d="M23 19.5l5.5 5.5L41 13" fill="none" stroke="var(--p)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <use href="#drop" fill="#00AEEF" transform="translate(17 40) scale(.43)"/>
+    <use href="#drop" fill="#EC008C" transform="translate(27 40) scale(.43)"/>
+    <use href="#drop" fill="#FFF200" transform="translate(37 40) scale(.43)"/>
+    <use href="#drop" fill="var(--k)" transform="translate(47 40) scale(.43)"/>
+  </symbol>
+
+  <!-- 4 Register: registration target with CMYK quadrants -->
+  <symbol id="m4" viewBox="0 0 64 64">
+    <path d="M32 2v9M32 53v9M2 32h9M53 32h9" stroke="var(--k)" stroke-width="3.5"/>
+    <circle cx="32" cy="32" r="19.5" fill="none" stroke="var(--k)" stroke-width="3.5"/>
+    <path d="M32 32V17A15 15 0 0 1 47 32Z" fill="#00AEEF"/>
+    <path d="M32 32H47A15 15 0 0 1 32 47Z" fill="#EC008C"/>
+    <path d="M32 32V47A15 15 0 0 1 17 32Z" fill="#FFF200"/>
+    <path d="M32 32H17A15 15 0 0 1 32 17Z" fill="var(--k)"/>
+    <path d="M32 16v32M16 32h32" stroke="var(--p)" stroke-width="2.5"/>
+  </symbol>
+
+  <!-- 5 Heartbeat: printer with a CMY pulse across its body -->
+  <symbol id="m5" viewBox="0 0 64 64">
+    <rect x="17" y="5.5" width="30" height="18" rx="2" fill="var(--p)" stroke="var(--k)" stroke-width="3"/>
+    <rect x="16" y="40" width="32" height="18.5" rx="2" fill="var(--p)" stroke="var(--k)" stroke-width="3"/>
+    <path d="M22 51h20" stroke="var(--k)" stroke-width="3" stroke-linecap="round"/>
+    <rect x="5" y="17" width="54" height="29" rx="7" fill="var(--k)"/>
+    <g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 32h9l4-8" stroke="#00AEEF"/>
+      <path d="M25 24l6 15" stroke="#EC008C"/>
+      <path d="M31 39l5-12 3 5h13" stroke="#FFF200"/>
+    </g>
+  </symbol>
+
+  <!-- 6 Overprint: three inks multiplied; overlaps make R, G, B and key -->
+  <symbol id="m6" viewBox="0 0 64 64">
+    <circle cx="32" cy="22" r="16" fill="#00AEEF"/>
+    <circle cx="22.5" cy="39" r="16" fill="#EC008C"/>
+    <circle cx="41.5" cy="39" r="16" fill="#FFF200"/>
+    <circle cx="22.5" cy="39" r="16" fill="#2E3192" clip-path="url(#ovC)"/>
+    <circle cx="41.5" cy="39" r="16" fill="#00A651" clip-path="url(#ovC)"/>
+    <circle cx="41.5" cy="39" r="16" fill="#ED1C24" clip-path="url(#ovM)"/>
+    <g clip-path="url(#ovC)"><circle cx="41.5" cy="39" r="16" fill="var(--k)" clip-path="url(#ovM)"/></g>
+  </symbol>
+
+  <!-- 7 Swatch O: the "o" of ClogBot printed as a four-ink test swatch -->
+  <symbol id="m7" viewBox="0 0 64 64">
+    <g clip-path="url(#swDisc)">
+      <rect x="0" y="0" width="64" height="19" fill="#00AEEF"/>
+      <rect x="0" y="19" width="64" height="13" fill="#EC008C"/>
+      <rect x="0" y="32" width="64" height="13" fill="#FFF200"/>
+      <rect x="0" y="45" width="64" height="19" fill="var(--k)"/>
+    </g>
+    <circle cx="32" cy="32" r="10" fill="var(--p)"/>
+  </symbol>
+
+  <!-- 8 CB Monogram: cyan C, key stem, magenta and yellow bowls -->
+  <symbol id="m8" viewBox="0 0 64 64">
+    <g transform="translate(1.5 0)">
+      <path d="M28.36 22.04A13 13 0 1 0 28.36 41.96" fill="none" stroke="#00AEEF" stroke-width="8"/>
+      <path d="M37 16.5H45.25A7.75 7.75 0 0 1 45.25 32H37" fill="none" stroke="#EC008C" stroke-width="7"/>
+      <path d="M37 32H47.25A7.75 7.75 0 0 1 47.25 47.5H37" fill="none" stroke="#FFF200" stroke-width="7"/>
+      <rect x="32" y="13" width="7" height="38" fill="var(--k)"/>
+    </g>
+  </symbol>
+</svg>
+
+<header>
+  <h1>ClogBot logo concepts</h1>
+  <p>Eight directions for the scheduled-nozzle-exercise tool. Each mark is a single 64&times;64 square SVG built from a few flat shapes, using process cyan #00AEEF, magenta #EC008C, yellow #FFF200 and key. On dark surfaces the key ink reverses to white.</p>
+  <div class="inks"><span style="background:#00AEEF"></span><span style="background:#EC008C"></span><span style="background:#FFF200"></span><span style="background:#16171a;outline:1px solid #555"></span></div>
+</header>
+
+<main id="concepts"></main>
+
+<footer>Tiles show: large on paper, large on dark, 32px and 16px on both, then a horizontal lockup on both surfaces.</footer>
+
+<script>
+  const concepts = [
+    { id: "m1", name: "Inkbot", why: "A friendly robot whose visor is a row of CMYK ink bars, so the “bot” is literally wearing the test page it prints." },
+    { id: "m2", name: "Ink Clover", why: "Four droplets meet nose-to-nose like a four-leaf clover: the ink kept fresh and lucky, readable as a simple colour star at any size." },
+    { id: "m3", name: "Nozzle Check", why: "A print head firing one drop of each ink with a tick on its face says exactly what the tool does: nozzles checked, all clear." },
+    { id: "m4", name: "Register", why: "The printer’s registration target with its centre split into C, M, Y and K quadrants: precise, technical and native to print culture." },
+    { id: "m5", name: "Heartbeat", why: "A printer whose body carries a cyan-magenta-yellow pulse line: ClogBot keeps a quiet printer alive on a schedule." },
+    { id: "m6", name: "Overprint", why: "Three ink circles overprinted the way a press would, so their overlaps make blue, green, red and a key-black centre." },
+    { id: "m7", name: "Swatch O", why: "The “o” in ClogBot becomes a printed test swatch striped C/M/Y/K, giving a wordmark and an icon from one idea.", o: true },
+    { id: "m8", name: "CB Monogram", why: "A cyan C nests against a B built from a key stem with magenta and yellow bowls, one ink per stroke." }
+  ];
+  const mk = (id, cls, size) =>
+    `<svg class="${cls||""}" viewBox="0 0 64 64"${size ? ` width="${size}" height="${size}"` : ""} aria-hidden="true"><use href="#${id}"/></svg>`;
+  const wordmark = (c) => c.o
+    ? `<span class="wm"><b>Cl</b>${mk(c.id, "o")}<b>g</b><i>Bot</i></span>`
+    : `<span class="wm"><b>Clog</b><i>Bot</i></span>`;
+  const lock = (c, s) => `<div class="tile ${s}">${c.o ? "" : mk(c.id, "mk")}${wordmark(c)}</div>`;
+  document.getElementById("concepts").innerHTML = concepts.map((c, i) => `
+    <section class="card" aria-label="${c.name}">
+      <h2><small>${String(i + 1).padStart(2, "0")}</small>${c.name}</h2>
+      <p>${c.why}</p>
+      <div class="row">
+        <div class="tile w big" role="img" aria-label="${c.name} mark on white">${mk(c.id)}</div>
+        <div class="tile d big" role="img" aria-label="${c.name} mark on dark">${mk(c.id)}</div>
+        <div class="smalls">
+          <div class="tile w">${mk(c.id, "", 32)}<span>32</span></div>
+          <div class="tile d">${mk(c.id, "", 32)}<span>32</span></div>
+          <div class="tile w">${mk(c.id, "", 16)}<span>16</span></div>
+          <div class="tile d">${mk(c.id, "", 16)}<span>16</span></div>
+        </div>
+        <div class="lockups">${lock(c, "w")}${lock(c, "d")}</div>
+      </div>
+    </section>`).join("");
+</script>
+</body>
+</html>

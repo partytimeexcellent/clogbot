@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#1f2937"/>
-  <path d="M8 6 C8 6 4 11.5 4 14.5 a4 4 0 0 0 8 0 C12 11.5 8 6 8 6z" fill="#00b7eb"/>
-  <path d="M16 9 C16 9 12 14.5 12 17.5 a4 4 0 0 0 8 0 C20 14.5 16 9 16 9z" fill="#ec008c"/>
-  <path d="M24 6 C24 6 20 11.5 20 14.5 a4 4 0 0 0 8 0 C28 11.5 24 6 24 6z" fill="#ffd400"/>
-  <rect x="6" y="23" width="20" height="4" rx="2" fill="#f9fafb"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="702" height="702" viewBox="69 23 702 702" role="img">
+  <title>ClogBot printer bot icon</title>
+  <path fill="#000000" fill-rule="evenodd" d="M 246 226 L 257 132 C 260 106 280 89 308 89 L 536 89 C 565 89 586 106 590 132 L 599 229 Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M 275 227 L 286 136 C 288 123 296 115 311 115 L 536 115 C 550 115 559 123 561 136 L 570 227 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 151 490 L 237 490 L 237 535 C 237 561 220 579 194 579 C 169 579 151 563 151 539 Z M 606 490 L 691 490 L 691 539 C 691 562 674 579 651 579 C 623 579 606 561 606 535 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 250 193 L 592 193 C 632 194 660 212 686 242 L 709 269 C 723 287 729 307 729 340 L 729 462 C 729 510 691 545 644 545 L 196 545 C 149 545 111 508 111 462 L 111 343 C 111 309 117 289 131 270 L 155 242 C 183 211 212 194 250 193 Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M 226 249 L 614 249 C 663 249 703 288 703 337 L 703 459 C 703 492 677 518 644 518 L 196 518 C 163 518 137 492 137 459 L 137 337 C 137 288 177 249 226 249 Z"/>
+  <rect fill="#000000" x="209" y="278" width="423" height="122" rx="61.0"/>
+  <circle fill="#00C5EB" cx="326" cy="341" r="31.5"/>
+  <circle fill="#F90082" cx="517" cy="341" r="31.5"/>
+  <rect fill="#000000" x="217" y="424" width="408" height="58" rx="29.0"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 271 431 L 572 431 Q 581 431 585 442 L 640 641 Q 645 658 626 658 L 217 658 Q 198 658 204 641 L 259 442 Q 262 431 271 431 Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M 277 449 L 568 449 L 615 633 L 229 633 Z"/>
+  <rect fill="#00C5EB" x="299" y="471" width="245" height="35" rx="17.5"/>
+  <rect fill="#F90082" x="288" y="519" width="267" height="37" rx="18.5"/>
+  <rect fill="#FFE600" x="277" y="570" width="290" height="39" rx="19.5"/>
 </svg>

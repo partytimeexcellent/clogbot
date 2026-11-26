@@ -67,7 +67,7 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
   background: var(--surface); border-bottom: 1px solid var(--border);
   position: sticky; top: 0; z-index: 5;
 }
-.brand { display: flex; align-items: center; gap: .5rem; font-weight: 700; font-size: 1.1rem; color: var(--text); text-decoration: none; }
+.brand { display: flex; align-items: center; gap: .35rem; font-weight: 700; font-size: 1.1rem; color: var(--text); text-decoration: none; }
 nav { display: flex; gap: .25rem; align-items: center; flex-wrap: wrap; }
 nav a, nav .link {
   color: var(--muted); text-decoration: none; padding: .35rem .65rem; border-radius: 8px; font-weight: 500;
@@ -234,3 +234,35 @@ dialog {
 dialog::backdrop { background: rgba(10, 15, 20, .5); }
 dialog .actions { justify-content: flex-end; margin-top: 1.2rem; }
 #confirm-body p { margin: .4rem 0; }
+
+/* Test page designs */
+.designs-field { margin-top: .9rem; }
+.designs-head { justify-content: space-between; align-items: center; margin-bottom: .45rem; }
+.designs-head .label { margin: 0; }
+.small-actions { gap: .1rem; }
+.small-actions button.link { color: var(--accent); padding: .25rem .5rem; font-size: .9rem; }
+.design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .55rem; margin-bottom: .45rem; }
+.design-option {
+  display: flex; flex-direction: column; gap: .45rem; padding: .5rem; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+}
+.design-option:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.design-option:not(:has(input:checked)) img { opacity: .45; }
+.design-option img { display: block; width: 100%; height: 86px; object-fit: contain; background: #fff; border-radius: 6px; }
+.design-text { display: flex; gap: .45rem; align-items: flex-start; }
+.design-text input { margin-top: .2rem; accent-color: var(--accent); flex: none; }
+.design-text strong { display: block; font-size: .95rem; }
+.design-text .small { display: block; line-height: 1.3; }
+.bad-text { color: var(--bad); }
+@media (max-width: 420px) { .design-grid { grid-template-columns: 1fr 1fr; } .design-text .small { display: none; } }
+
+/* Logo: the bot keeps its own colours on a light tile; the pixel wordmark takes the text colour. */
+.brand img { background: #fff; border-radius: 9px; }
+.wordmark {
+  display: block; width: 104px; height: 22px; background: var(--text);
+  -webkit-mask: url(wordmark.svg) no-repeat center / contain; mask: url(wordmark.svg) no-repeat center / contain;
+}
+
+.design-option.unavailable img { filter: grayscale(1); opacity: .3; }
+.level-note { display: block; color: var(--warn); }
+.level-note:empty { display: none; }

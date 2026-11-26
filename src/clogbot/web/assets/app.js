@@ -246,7 +246,7 @@ function printerCard(p) {
 
 async function pageDetail(id) {
   const render = async () => {
-    const [p, hist] = await Promise.all([api(`printers/${enc(id)}`), api(`printers/${enc(id)}/history`)]);
+    const [p, hist] = await Promise.all([api(`printers/${enc(id)}`), api(`printers/${enc(id)}/history`), designCatalogue()]);
     const st = statusOf(p);
     const info = p.printer || {};
     const preview = h('img', { src: `api/printers/${enc(id)}/page.svg`, alt: 'Preview of the test page' });
@@ -269,10 +269,11 @@ async function pageDetail(id) {
               h('dt', null, 'Allowed hours'), h('dd', null, p.allowed_hours === '00:00-23:59' ? 'Any time' : p.allowed_hours),
               h('dt', null, 'Last print'), h('dd', null, p.last_success ? `${when(p.last_success)} (${rel(p.last_success)})` : 'Never'),
               h('dt', null, 'Next print'), h('dd', null, nextText(p)),
-              h('dt', null, 'Test page'), h('dd', null, p.page === 'full' ? 'Full page' : 'Strip'),
+              h('dt', null, 'Test page'), h('dd', null, designSummary(p)),
               h('dt', null, 'Paper'), h('dd', null, p.media === 'auto' ? `Whatever is loaded${info.media ? ` (${paperName(info.media)})` : ''}` : paperName(p.media)))),
           h('section', { class: 'card' },
             h('h2', null, 'Test page'),
+            levelOf(p.page) !== 'full' && h('p', { class: 'muted small' }, `Next design: ${designLabel(p.next_design)}`),
             h('div', { class: 'preview' }, preview),
             h('p', { class: 'hint' }, h('a', { href: `api/printers/${enc(id)}/page.pdf`, target: '_blank', rel: 'noopener' }, 'Open as PDF')))),
         h('section', { class: 'card' },
@@ -298,12 +299,39 @@ function historyTable(rows) {
     h('thead', null, h('tr', null, ['When', 'What', 'Result', 'Details'].map((t) => h('th', null, t)))),
     h('tbody', null, rows.map((r) => h('tr', null,
       h('td', { class: 'nowrap', title: r.first_time ? `First: ${when(r.first_time)}` : null }, when(r.time)),
-      h('td', null, KIND[r.kind || 'print'] || r.kind, h('div', { class: 'muted small' }, r.trigger === 'schedule' ? 'Scheduled' : 'Manual')),
+      h('td', null, KIND[r.kind || 'print'] || r.kind,
+        h('div', { class: 'muted small' }, r.trigger === 'schedule' ? 'Scheduled' : 'Manual', r.design && r.design !== 'bars' ? ` · ${designLabel(r.design)}` : '')),
       h('td', null, badge(r)),
       h('td', null,
         r.result === 'printed' ? '' : r.reason,
         r.count > 1 ? h('div', { class: 'muted small' }, `${r.count} times since ${when(r.first_time)}`) : null,
         r.duration_s != null ? h('div', { class: 'muted small' }, `${Math.round(r.duration_s)} s${r.job_id ? ` · job ${r.job_id}` : ''}`) : null))))));
+}
+
+// ------------------------------------------------------------------ designs
+
+let catalogue = null;
+async function designCatalogue() {
+  if (!catalogue) catalogue = await api('designs');
+  return catalogue;
+}
+const designLabel = (id) => ((catalogue && catalogue.designs.find((d) => d.id === id)) || { label: id }).label;
+
+const LEVELS = {
+  light: { label: 'Light', note: 'About 1,000 mm² of each ink. For printers in regular use.' },
+  standard: { label: 'Standard', note: 'About 2,000 mm² of each ink. Suits most printers.' },
+  heavy: { label: 'Heavy', note: 'About 4,000 mm² of each ink. For printers that sit for weeks or have clogged before.' },
+  full: { label: 'Full page', note: 'Big solid bands, about 8,000 mm² of each ink. For a printer that keeps clogging.' },
+};
+const levelOf = (page) => (page === 'strip' ? 'standard' : page);
+
+function designSummary(p) {
+  const level = levelOf(p.page);
+  if (level === 'full') return 'Full page (big solid bands)';
+  const n = (p.designs || []).length;
+  const name = `${LEVELS[level].label} ink`;
+  if (n === 1) return `${name} · ${designLabel(p.designs[0])} only`;
+  return `${name} · ${n} designs in rotation`;
 }
 
 // ------------------------------------------------------------------ add / edit
@@ -317,8 +345,9 @@ function normaliseUri(mode, text) {
 
 async function pageEdit(id) {
   const isNew = id == null;
+  const cat = await designCatalogue();
   const p = isNew
-    ? { name: '', mode: 'ipp', uri: '', every_days: 7, allowed_hours: '09:00-20:00', page: 'strip', media: 'auto', paused: false, overdue_after_days: 3 }
+    ? { name: '', mode: 'ipp', uri: '', every_days: 7, allowed_hours: '09:00-20:00', page: 'standard', designs: cat.default, media: 'auto', paused: false, overdue_after_days: 3 }
     : await api(`printers/${enc(id)}`);
 
   const anyTime = p.allowed_hours === '00:00-23:59' || p.allowed_hours === '00:00-24:00';
@@ -339,7 +368,8 @@ async function pageEdit(id) {
     overdue: h('input', { type: 'number', id: 'f-overdue', value: p.overdue_after_days, min: 0, max: 90, step: 0.5 }),
     id: h('input', { type: 'text', id: 'f-id', value: '', maxlength: 40, pattern: '[a-z0-9][a-z0-9_-]*', placeholder: 'made from the name', autocomplete: 'off' }),
   };
-  const pageRadios = ['strip', 'full'].map((v) => h('input', { type: 'radio', name: 'page', value: v, checked: p.page === v }));
+  const pageRadios = Object.keys(LEVELS).map((v) => h('input', { type: 'radio', name: 'page', value: v, checked: levelOf(p.page) === v }));
+  const currentLevel = () => pageRadios.find((r) => r.checked).value;
 
   const uriHint = h('p', { class: 'hint' });
   const setUriHint = () => {
@@ -363,10 +393,51 @@ async function pageEdit(id) {
   f.any.addEventListener('change', syncHours);
   syncHours();
 
+  // Designs to rotate through (every level but the full page).
+  const enabled = new Set(p.designs || cat.default);
+  const designBoxes = cat.designs.map((d) => h('input', { type: 'checkbox', value: d.id, checked: enabled.has(d.id) }));
+  const designCount = h('span', { class: 'muted small', 'aria-live': 'polite' });
+  const syncCount = () => {
+    const n = designBoxes.filter((b) => b.checked).length;
+    designCount.textContent = n === 0 ? 'Tick at least one design.' : n === 1 ? 'Prints this design every time.' : `Rotates through ${n} designs, one per print.`;
+    designCount.classList.toggle('bad-text', n === 0);
+  };
+  const setAll = (fn) => { designBoxes.forEach((b) => { b.checked = fn(b.value); }); syncCount(); };
+  designBoxes.forEach((b) => b.addEventListener('change', syncCount));
+  syncCount();
+  const designOptions = cat.designs.map((d, i) => h('label', { class: 'design-option' },
+    h('img', { src: `api/designs/${enc(d.id)}.svg`, alt: '', loading: 'lazy' }),
+    h('span', { class: 'design-text' }, designBoxes[i],
+      h('span', null, h('strong', null, d.label), h('span', { class: 'muted small' }, d.note), h('span', { class: 'small level-note' })))));
+  const designList = h('div', { class: 'designs-field' },
+    h('div', { class: 'row designs-head' },
+      h('span', { class: 'label' }, 'Designs'),
+      h('div', { class: 'row small-actions' },
+        h('button', { type: 'button', class: 'link', onclick: () => setAll(() => true) }, 'All'),
+        h('button', { type: 'button', class: 'link', onclick: () => setAll((v) => cat.default.includes(v)) }, 'All patterns'),
+        h('button', { type: 'button', class: 'link', onclick: () => setAll(() => false) }, 'None'))),
+    h('div', { class: 'design-grid' }, designOptions),
+    designCount,
+    h('p', { class: 'hint' }, 'Every design puts down the same amount of each ink as the plain bars and ends with a solid check strip, so the anti-clog effect is the same. More ink means more of the pattern, not thinner shapes. Paper narrower than A4 or Letter always gets plain bars.'));
+  const fullNote = h('p', { class: 'hint' }, 'The full page always prints big solid bands.');
+  const syncPage = () => {
+    const level = currentLevel();
+    const full = level === 'full';
+    designList.hidden = full;
+    fullNote.hidden = !full;
+    designOptions.forEach((el, i) => {
+      const ok = full || (cat.designs[i].levels || []).includes(level);
+      el.classList.toggle('unavailable', !ok);
+      el.querySelector('.level-note').textContent = ok ? '' : `Prints plain bars at ${LEVELS[level].label} ink.`;
+    });
+  };
+  pageRadios.forEach((r) => r.addEventListener('change', syncPage));
+  syncPage();
+
   // Preview of the chosen page style (only for saved printers; needs the printer's paper).
   let previewImg = null;
   if (!isNew) {
-    previewImg = h('img', { alt: 'Preview of the test page', src: `api/printers/${enc(id)}/page.svg?page=${p.page}` });
+    previewImg = h('img', { alt: 'Preview of the next test page', src: `api/printers/${enc(id)}/page.svg?page=${levelOf(p.page)}` });
     pageRadios.forEach((r) => r.addEventListener('change', () => { previewImg.src = `api/printers/${enc(id)}/page.svg?page=${r.value}`; }));
   }
 
@@ -420,11 +491,12 @@ async function pageEdit(id) {
         h('label', { class: 'check' }, f.any, 'Any time')),
       h('p', { class: 'hint' }, `Prints only start in this window (timezone: ${(session.info && session.info.timezone) || 'server'}).`)),
     h('div', { class: 'field' },
-      h('span', { class: 'label' }, 'Test page'),
-      h('div', { class: 'radio-cards' },
-        h('label', { class: 'radio-card' }, pageRadios[0], h('span', null, h('strong', null, 'Strip'), h('span', { class: 'muted small' }, 'Thin colour bands. Uses the least ink.'))),
-        h('label', { class: 'radio-card' }, pageRadios[1], h('span', null, h('strong', null, 'Full page'), h('span', { class: 'muted small' }, 'Big bands. For printers that clog often.')))),
-      previewImg && h('div', { class: 'preview' }, previewImg)),
+      h('span', { class: 'label' }, 'Ink per print'),
+      h('div', { class: 'radio-cards' }, pageRadios.map((r) => h('label', { class: 'radio-card' }, r,
+        h('span', null, h('strong', null, LEVELS[r.value].label), h('span', { class: 'muted small' }, LEVELS[r.value].note))))),
+      h('p', { class: 'hint' }, 'What keeps nozzles clear is firing every one of them regularly, which every level does. More ink flushes harder.'),
+      designList, fullNote,
+      previewImg && h('div', { class: 'preview' }, h('p', { class: 'muted small' }, 'Next page:'), previewImg)),
     field('Paper', f.media, h('p', { class: 'hint' }, 'ClogBot reads the loaded paper from the printer, so it never stops at a paper-size prompt.')),
     h('div', { class: 'field' }, h('label', { class: 'check' }, f.paused, 'Pause the schedule'), h('p', { class: 'hint' }, 'Manual prints still work while paused.')),
     h('details', { class: 'advanced' },
@@ -447,6 +519,7 @@ async function pageEdit(id) {
       every_days: Number(f.every.value),
       allowed_hours: f.any.checked ? '00:00-24:00' : `${f.start.value}-${f.end.value}`,
       page: pageRadios.find((r) => r.checked).value,
+      designs: designBoxes.filter((b) => b.checked).map((b) => b.value),
       media: f.media.value,
       paused: f.paused.checked,
       overdue_after_days: Number(f.overdue.value || 0),
@@ -456,6 +529,7 @@ async function pageEdit(id) {
     if (!body.uri) local.push('Enter the printer’s address.');
     if (!(body.every_days >= 0.5 && body.every_days <= 90)) local.push('“Print every” must be between 0.5 and 90 days.');
     if (!f.any.checked && (!f.start.value || !f.end.value)) local.push('Set both allowed hours, or tick “Any time”.');
+    if (!body.designs.length) local.push('Tick at least one test page design.');
     if (isNew && f.id.value.trim()) body.id = f.id.value.trim();
     if (local.length) { showErrors(errors, local); return; }
     try {

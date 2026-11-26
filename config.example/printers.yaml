@@ -9,7 +9,10 @@
   uri: ipp://192.168.1.50/ipp/print
   every_days: 7               # print when the last good print is older than this
   allowed_hours: "09:00-20:00"
-  page: strip                 # strip (four 10 mm bands) or full (four 40 mm bands)
+  page: standard              # ink per print: light, standard, heavy or full (big bands)
+  # designs: [bars, chevrons, dots]   # designs to rotate through, one per print.
+  #   Default: all ten patterns. Choose from bars, chevrons, ribbons, target, sunburst,
+  #   pinwheels, honeycomb, truchet, blocks, dots, arches.
   media: auto                 # auto = whatever paper the printer reports as loaded
   overdue_after_days: 3       # send an "overdue" event this long after a missed print
   paused: false

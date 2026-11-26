@@ -16,7 +16,7 @@ TOKEN = "s3cret-token"
 
 
 class StubRunner:
-    async def run(self, printer, *, now):
+    async def run(self, printer, *, now, design="bars"):
         return Outcome(PRINTED, "printed", job_id=9)
 
     async def status(self, printer):

@@ -22,11 +22,13 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import __version__, epson, ipp
+from . import __version__, designs, epson, ipp, logo
 from .auth import COOKIE, Auth
 from .config import (
     MAX_EVERY_DAYS,
     MIN_EVERY_DAYS,
+    PAGE_ALIASES,
+    PAGES,
     ConfigError,
     PrinterConfig,
     Settings,
@@ -35,7 +37,7 @@ from .config import (
     validate_printer_uri,
 )
 from .logbuffer import LogBuffer
-from .page import media_from_keyword, render_pdf, render_svg
+from .page import INK_MM2, media_from_keyword, render_pdf, render_svg
 from .runner import PREFLIGHT_ATTRS, PrinterProblem, check_ready, choose_media, job_attributes, printer_summary
 from .scheduler import Busy, CoolingDown, Scheduler, due_at, in_window
 
@@ -106,6 +108,9 @@ async def security_middleware(request: web.Request, handler):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     if not path.startswith("/api/"):
         response.headers.setdefault("Content-Security-Policy", CSP)
+        if path.startswith("/assets/"):
+            # Check back each time (a cheap 304 when unchanged), so an upgrade never runs old JS.
+            response.headers.setdefault("Cache-Control", "no-cache")
     else:
         response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -135,6 +140,7 @@ def _printer_view(request: web.Request, printer: PrinterConfig) -> dict[str, Any
         "printer_checked": state.printer_info_time,
         "maintenance": bool(state.printer_info.get("maintenance")) and printer.mode == "ipp",
         "cleaning_blocked_until": blocked.isoformat(timespec="seconds") if blocked else None,
+        "next_design": sched.next_design(printer.id),
     }
 
 
@@ -314,12 +320,50 @@ async def page(request: web.Request) -> web.Response:
         fallback = printer.media if printer.media != "auto" else "na_letter_8.5x11in"
         media = media_from_keyword(fallback)
     style = request.query.get("page", printer.page)
-    if style not in ("strip", "full"):
+    style = PAGE_ALIASES.get(style, style)
+    if style not in PAGES:
         style = printer.page
+    design = request.query.get("design", "")
+    if design not in designs.DESIGN_IDS:
+        design = sched.next_design(printer.id)
     now = datetime.now(sched.settings.tz)
     if fmt == "pdf":
-        return web.Response(body=render_pdf(media, style, printer.name, now), content_type="application/pdf")
-    return web.Response(text=render_svg(media, style, printer.name, now), content_type="image/svg+xml")
+        return web.Response(body=render_pdf(media, style, printer.name, now, design), content_type="application/pdf")
+    return web.Response(text=render_svg(media, style, printer.name, now, design), content_type="image/svg+xml")
+
+
+def _design_levels(design_id: str) -> list[str]:
+    """The ink levels a design can print at (on A4 or Letter); others print plain bars."""
+    if design_id == designs.BARS:
+        return [level for level in PAGES if level != "full"]
+    return [
+        level for level in PAGES
+        if level != "full" and designs.layout(design_id, INK_MM2[level], logo.ink_mm2()) is not None
+    ]
+
+
+async def design_list(_request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "designs": [
+                {"id": d.id, "label": d.label, "note": d.note, "levels": _design_levels(d.id)}
+                for d in designs.CATALOGUE
+            ],
+            "default": list(designs.DEFAULT_DESIGNS),
+            "levels": [{"id": level, "ink_mm2": INK_MM2[level]} for level in PAGES],
+        }
+    )
+
+
+async def design_thumbnail(request: web.Request) -> web.Response:
+    design_id = request.match_info["design_id"]
+    if design_id not in designs.DESIGN_IDS:
+        return _error(404, f"no design called {design_id}")
+    return web.Response(
+        text=designs.thumbnail_svg(design_id),
+        content_type="image/svg+xml",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
 
 
 # ------------------------------------------------------------------ editing printers
@@ -512,6 +556,8 @@ def create_app(
             web.post("/api/login", login),
             web.post("/api/logout", logout),
             web.get("/api/status", status),
+            web.get("/api/designs", design_list),
+            web.get("/api/designs/{design_id}.svg", design_thumbnail),
             web.post("/api/printers", create_printer),
             web.post("/api/check", check_printer),
             web.get(p, printer_detail),
