@@ -473,18 +473,19 @@ async function pageEdit(id) {
   const scanNet = h('input', { type: 'text', id: 'f-scan', autocomplete: 'off', spellcheck: 'false', placeholder: '192.168.1.0/24' });
   const scanBtn = h('button', { type: 'button', class: 'secondary' }, 'Search');
   const scanOut = h('div', { class: 'scan-results', 'aria-live': 'polite' });
-  const scanBox = h('div', { class: 'scan-box', hidden: true },
+  const scanBox = h('div', { class: 'scan-box', id: 'scan-box', hidden: true },
     h('label', { for: 'f-scan' }, 'Your network'),
     h('div', { class: 'row' }, scanNet, scanBtn),
     h('p', { class: 'hint' }, 'Like 192.168.1.0/24, or just 192.168.1. It’s the start of your computer’s or the printer’s IP address. Takes a few seconds; nothing prints.'),
     scanOut);
-  const findBtn = h('button', { type: 'button', class: 'link' }, 'Find printers on my network');
+  const findBtn = h('button', { type: 'button', class: 'find-btn', 'aria-expanded': 'false', 'aria-controls': 'scan-box' }, 'Find printers on my network');
   const usePrinter = (x) => {
     f.mode.value = x.mode;
     setUriHint();
     f.uri.value = x.uri;
     if (!f.name.value.trim() && x.name) f.name.value = x.name;
     scanBox.hidden = true;
+    findBtn.setAttribute('aria-expanded', 'false');
     checkBtn.click();
   };
   const foundRow = (x) => h('li', { class: 'scan-item' },
@@ -521,6 +522,7 @@ async function pageEdit(id) {
   scanNet.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runScan(); } });
   findBtn.addEventListener('click', async () => {
     scanBox.hidden = !scanBox.hidden;
+    findBtn.setAttribute('aria-expanded', String(!scanBox.hidden));
     if (scanBox.hidden) return;
     scanNet.focus();
     if (scanNet.value) return;

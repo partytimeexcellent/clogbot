@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- "Find printers on my network" is now a button instead of a text link.
+
 ## 0.3.0
 
 - **Find printers on my network** when adding a printer: lists the AirPrint / IPP
