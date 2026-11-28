@@ -46,10 +46,13 @@ def simulator(tmp_path_factory) -> str:
         pytest.skip("ippeveprinter not installed")
     spool: Path = tmp_path_factory.mktemp("spool")
     port = _free_port()
+    log = spool / "ippeveprinter.log"
+    # -r off: no DNS-SD registration, which fails (and stops the simulator) without Avahi.
     proc = subprocess.Popen(
-        [binary, "-p", str(port), "-d", str(spool), "-f", "application/pdf,image/pwg-raster", "-k", "-n", "localhost", "ClogBot Test"],
+        [binary, "-p", str(port), "-d", str(spool), "-f", "application/pdf,image/pwg-raster", "-k", "-r", "off",
+         "-n", "localhost", "ClogBot Test"],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=log.open("w"),
     )
     try:
         for _ in range(100):
@@ -59,7 +62,10 @@ def simulator(tmp_path_factory) -> str:
             except OSError:
                 time.sleep(0.1)
         else:
-            pytest.fail("simulator did not start")
+            pytest.fail(f"simulator did not start: {log.read_text()[-2000:]}")
+        time.sleep(0.3)
+        if proc.poll() is not None:
+            pytest.fail(f"simulator exited ({proc.returncode}): {log.read_text()[-2000:]}")
         yield f"ipp://127.0.0.1:{port}/ipp/print"
     finally:
         proc.terminate()
