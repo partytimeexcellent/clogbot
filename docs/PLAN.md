@@ -3,7 +3,7 @@
 ClogBot prints a small colour page on a schedule to keep idle inkjet print heads from drying out and clogging.
 It runs as a standalone Docker service with a web admin, and as a Home Assistant app. Both come from one codebase and one image.
 
-Status: phase 1 done (ET-2800 printing from Docker, 2026-11-23); phase 2 (web admin) built. Reviewed once (Fable, 2026-11-23); see "Decisions" for what changed. Day-one printer test done: [research/ET-2800.md](../research/ET-2800.md).
+Status: phase 1 done (ET-2800 printing from Docker, 2026-11-23); phase 2 (web admin) done; phase 3 (Home Assistant app) built, not yet published or installed. Reviewed once (Fable, 2026-11-23); see "Decisions" for what changed. Day-one printer test done: [research/ET-2800.md](../research/ET-2800.md).
 
 ## Goals
 - Works with any inkjet: AirPrint / IPP Everywhere without drivers, CUPS drivers when needed, USB as well as network.
@@ -124,9 +124,11 @@ IPP has no maintenance operation, but Epson printers accept their own remote-mod
   - `./config:/config` volume and the `TZ` variable.
 - **Home Assistant app:**
   - No host networking: printers are added by IP or hostname, and the docs recommend a fixed DHCP address.
-  - Ingress only. The server accepts connections only from `172.30.32.2`.
-  - `usb: true`, `services: mqtt:want`, `homeassistant_api` and `hassio_api`.
-  - `config.yaml` points at the prebuilt image.
+  - Ingress only. Without the API token, the server accepts connections only from `172.30.32.2` (the ingress proxy); Home Assistant signs people in, so there is no ClogBot login.
+  - Detected by the `SUPERVISOR_TOKEN` variable. Config folder `/data`; options from `/data/options.json`.
+  - `services: mqtt:want` only. The broker comes from the Supervisor's `/services/mqtt`. No `homeassistant_api` or `hassio_api`, since nothing needs them; `usb: true` waits for phase 4.
+  - Lives in `ha-app/` with `repository.yaml` at the root. `config.yaml` points at prebuilt per-arch images (`ghcr.io/partytimeexcellent/clogbot-{arch}`, amd64 and aarch64) built by `.github/workflows/release.yml` from a `v*` tag.
+  - MQTT entities per printer: status, last print, next due, last result, printer state, overdue, one sensor per ink, and a Print button. One retained JSON state topic per printer, published when it changes; discovery is re-sent when Home Assistant restarts and cleared when a printer is removed.
 
 ## Testing
 - **Unit tests:** scheduling, the skip rule, choosing the paper size, job state handling, and config loading.

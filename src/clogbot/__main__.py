@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
 import sys
 
@@ -16,6 +17,7 @@ from .config import ConfigError, load_printers, load_settings
 from .cups import Cups, CupsError
 from .events import Events
 from .logbuffer import LogBuffer
+from .mqtt import HaMqtt, settings_broker, supervisor_broker
 from .runner import Runner
 from .scheduler import Scheduler
 from .state import StateStore
@@ -67,11 +69,16 @@ async def run() -> int:
         log.info("Printer %s (%s, %s): every %g days, %s%s", p.id, p.mode, p.uri, p.every_days, p.allowed_hours, ", paused" if p.paused else "")
 
     auth = Auth(settings.auth, settings.admin_password, load_or_create_secret(settings.secret_file))
-    if settings.auth == "disabled":
+    if settings.homeassistant:
+        log.info("Running as a Home Assistant app: open ClogBot from the Home Assistant sidebar")
+    elif settings.auth == "disabled":
         log.warning("Web admin login is turned off (CLOGBOT_AUTH=disabled): anyone who can reach port %s can use it", settings.http_port)
     elif not settings.admin_password:
         log.warning("No admin password set: the web admin can't be used until you set CLOGBOT_ADMIN_PASSWORD")
-    app = create_app(scheduler, load_or_create_token(settings), auth=auth, cups=cups, log_buffer=log_buffer)
+    mqtt = _make_mqtt(settings, scheduler)
+    if mqtt:
+        events.listeners.append(mqtt.notify)
+    app = create_app(scheduler, load_or_create_token(settings), auth=auth, cups=cups, log_buffer=log_buffer, mqtt=mqtt)
     app_runner = web.AppRunner(app, access_log=None)
     await app_runner.setup()
     await web.TCPSite(app_runner, settings.http_host, settings.http_port).start()
@@ -83,14 +90,38 @@ async def run() -> int:
         loop.add_signal_handler(sig, stop.set)
 
     loop_task = asyncio.create_task(scheduler.run_forever(), name="scheduler")
+    mqtt_task = asyncio.create_task(mqtt.run(), name="mqtt") if mqtt else None
     await stop.wait()
     log.info("Stopping")
     loop_task.cancel()
+    if mqtt and mqtt_task:
+        mqtt_task.cancel()
+        await asyncio.gather(mqtt_task, return_exceptions=True)
+        await mqtt.stop()
     await scheduler.stop()
     await events.drain()
     await app_runner.cleanup()
     await cups.stop()
     return 0
+
+
+def _make_mqtt(settings, scheduler: Scheduler) -> HaMqtt | None:
+    """MQTT entities: on by default inside Home Assistant, elsewhere only once mqtt_host is set."""
+    if not settings.mqtt:
+        return None
+    if settings.mqtt_host:
+        broker = settings_broker(settings)
+
+        async def find():
+            return broker
+    elif settings.homeassistant:
+        token = os.environ.get("SUPERVISOR_TOKEN", "")
+
+        async def find():
+            return await supervisor_broker(token)
+    else:
+        return None
+    return HaMqtt(scheduler, find, topic=settings.mqtt_topic, prefix=settings.discovery_prefix)
 
 
 def main() -> None:

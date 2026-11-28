@@ -43,7 +43,12 @@ class Auth:
 
     @property
     def disabled(self) -> bool:
-        return self.mode == "disabled"
+        """No ClogBot login: turned off, or Home Assistant signs people in instead."""
+        return self.mode in ("disabled", "homeassistant")
+
+    @property
+    def homeassistant(self) -> bool:
+        return self.mode == "homeassistant"
 
     @property
     def configured(self) -> bool:

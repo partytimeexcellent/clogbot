@@ -6,10 +6,15 @@ Two files live in the config directory:
   override it.
 * ``printers.yaml`` holds the list of printers. ClogBot owns this file; the web admin
   edits it.
+
+As a Home Assistant app (detected by the ``SUPERVISOR_TOKEN`` variable the Supervisor
+sets), the config folder is ``/data``, global settings come from the app's options in
+``/data/options.json``, and Home Assistant handles sign-in.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -30,6 +35,7 @@ PAGE_ALIASES = {"strip": "standard"}  # names from before ink levels
 MIN_EVERY_DAYS = 0.5
 MAX_EVERY_DAYS = 90
 AUTH_MODES = ("password", "disabled")
+HOMEASSISTANT_AUTH = "homeassistant"  # set by ClogBot itself inside Home Assistant
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _HOURS_RE = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
 
@@ -123,6 +129,14 @@ class Settings:
     job_timeout_minutes: float = 10
     auth: str = "password"
     admin_password: str | None = None
+    homeassistant: bool = False  # running as a Home Assistant app
+    mqtt: bool = True  # inside Home Assistant: use the broker the Supervisor offers
+    mqtt_host: str | None = None
+    mqtt_port: int = 1883
+    mqtt_username: str | None = None
+    mqtt_password: str | None = None
+    mqtt_topic: str = "clogbot"
+    discovery_prefix: str = "homeassistant"
 
     @property
     def printers_file(self) -> Path:
@@ -313,15 +327,29 @@ _ENV_MAP = {
     "job_timeout_minutes": "CLOGBOT_JOB_TIMEOUT_MINUTES",
     "auth": "CLOGBOT_AUTH",
     "admin_password": "CLOGBOT_ADMIN_PASSWORD",
+    "mqtt": "CLOGBOT_MQTT",
+    "mqtt_host": "CLOGBOT_MQTT_HOST",
+    "mqtt_port": "CLOGBOT_MQTT_PORT",
+    "mqtt_username": "CLOGBOT_MQTT_USERNAME",
+    "mqtt_password": "CLOGBOT_MQTT_PASSWORD",
+    "mqtt_topic": "CLOGBOT_MQTT_TOPIC",
+    "discovery_prefix": "CLOGBOT_DISCOVERY_PREFIX",
 }
+# The options a Home Assistant user can set on the app's Configuration tab.
+HA_OPTIONS = ("log_level", "webhook_url", "mqtt", "mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password")
+_TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$")
 
 
 def load_settings(env: dict[str, str] | None = None) -> Settings:
     env = dict(os.environ if env is None else env)
-    config_dir = Path(env.get("CLOGBOT_CONFIG_DIR", "/config"))
+    homeassistant = bool(env.get("SUPERVISOR_TOKEN"))
+    config_dir = Path(env.get("CLOGBOT_CONFIG_DIR") or ("/data" if homeassistant else "/config"))
     raw: dict[str, Any] = {}
     global_file = config_dir / "clogbot.yaml"
-    if global_file.exists():
+    options_file = config_dir / "options.json"
+    if homeassistant:
+        raw = _load_ha_options(options_file)
+    elif global_file.exists():
         try:
             raw = yaml.safe_load(global_file.read_text()) or {}
         except yaml.YAMLError as exc:
@@ -331,11 +359,13 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
 
     problems: list[str] = []
     unknown = set(raw) - set(_ENV_MAP) - {"tz"}
-    if unknown:
+    if unknown and not homeassistant:
         problems.append(f"clogbot.yaml: unknown settings {', '.join(sorted(unknown))}")
     for key, var in _ENV_MAP.items():
         if var in env and env[var] != "":
             raw[key] = env[var]
+    if homeassistant:
+        raw["auth"] = HOMEASSISTANT_AUTH  # Home Assistant signs people in; see api.py
 
     tz_name = env.get("TZ") or raw.get("tz") or "UTC"
     try:
@@ -355,8 +385,15 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     port = int(_as_number(raw.get("http_port", 8080), "http_port", problems, 1))
 
     auth = str(raw.get("auth", "password")).strip().lower()
-    if auth not in AUTH_MODES:
+    if auth not in AUTH_MODES and not (homeassistant and auth == HOMEASSISTANT_AUTH):
         problems.append(f"auth must be password or disabled, got {auth!r}")
+
+    mqtt_port = int(_as_number(raw.get("mqtt_port") or 1883, "mqtt_port", problems, 1, 65535))
+    topics = {}
+    for key, default in (("mqtt_topic", "clogbot"), ("discovery_prefix", "homeassistant")):
+        topics[key] = str(raw.get(key) or default).strip("/")
+        if not _TOPIC_RE.match(topics[key]):
+            problems.append(f"{key} must be letters, digits, - or _ separated by /, got {topics[key]!r}")
 
     settings = Settings(
         config_dir=config_dir,
@@ -373,7 +410,27 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         job_timeout_minutes=_as_number(raw.get("job_timeout_minutes", 10), "job_timeout_minutes", problems, 1),
         auth=auth,
         admin_password=str(raw["admin_password"]) if raw.get("admin_password") else None,
+        homeassistant=homeassistant,
+        mqtt=_as_bool(raw.get("mqtt", True), "mqtt", problems),
+        mqtt_host=str(raw["mqtt_host"]).strip() if raw.get("mqtt_host") else None,
+        mqtt_port=mqtt_port,
+        mqtt_username=str(raw["mqtt_username"]) if raw.get("mqtt_username") else None,
+        mqtt_password=str(raw["mqtt_password"]) if raw.get("mqtt_password") else None,
+        **topics,
     )
     if problems:
         raise ConfigError(problems)
     return settings
+
+
+def _load_ha_options(path: Path) -> dict[str, Any]:
+    """The app's options from Home Assistant. Unknown keys are ignored (older or newer app versions)."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        raise ConfigError([f"{path.name} is not valid JSON: {exc}"]) from exc
+    if not isinstance(data, dict):
+        raise ConfigError([f"{path.name} must be a JSON object"])
+    return {k: v for k, v in data.items() if k in HA_OPTIONS and v not in (None, "")}

@@ -15,9 +15,16 @@ Keeps idle inkjet printers from clogging by printing a small colour page on a sc
 - Choose how much ink each print uses: light, standard, heavy or a full page
 - Ten test page designs (chevrons, honeycomb, sunburst…) to rotate through, or plain bars. Each uses exactly the same ink as the bars at the chosen level and ends with a solid strip for spotting clogs
 - Epson nozzle check and head cleaning from the web admin, over the network
-- REST API and webhook. MQTT and the Home Assistant app are coming.
+- Home Assistant app, opened from the sidebar, with a device per printer over MQTT: status, last print, next due, ink levels and a Print button
+- REST API, webhook and MQTT
 
-**Status:** phase 2 (web admin). See [docs/PLAN.md](docs/PLAN.md).
+**Status:** phase 3 (Home Assistant app). See [docs/PLAN.md](docs/PLAN.md).
+
+## Home Assistant
+
+[![Add the ClogBot repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fpartytimeexcellent%2Fclogbot)
+
+Needs Home Assistant OS or a Supervised install. Click the button above, or go to **Settings > Apps > App store**, open the **⋮** menu, choose **Repositories** and add `https://github.com/partytimeexcellent/clogbot`. Then install **ClogBot**, start it, and open it from the sidebar. Setup is in the app's Documentation tab ([ha-app/DOCS.md](ha-app/DOCS.md)).
 
 ## Quick start (Docker)
 
@@ -65,6 +72,19 @@ Set `CLOGBOT_WEBHOOK_URL` to receive a JSON POST for the events `printed`, `fail
 {"event": "printed", "printer_id": "ecotank", "printer_name": "EcoTank ET-2800",
  "time": "2026-11-23T10:00:00-05:00", "reason": "printed", "trigger": "schedule", "job_id": 12}
 ```
+
+## MQTT (Docker)
+
+ClogBot can create the same Home Assistant device and entities from Docker. Point it at your broker:
+
+```yaml
+    environment:
+      - CLOGBOT_MQTT_HOST=192.168.1.10
+      - CLOGBOT_MQTT_USERNAME=clogbot
+      - CLOGBOT_MQTT_PASSWORD=${CLOGBOT_MQTT_PASSWORD:-}
+```
+
+Also available: `CLOGBOT_MQTT_PORT` (1883), `CLOGBOT_MQTT_TOPIC` (`clogbot`) and `CLOGBOT_DISCOVERY_PREFIX` (`homeassistant`).
 
 ## Development
 

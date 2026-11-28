@@ -5,6 +5,10 @@ Every ``/api`` route except health, session, login and logout needs either
 that change something using the cookie must also send ``X-ClogBot: 1``. Browsers won't
 add that header to a cross-site request without CORS approval, so another web page
 can't make your browser act on ClogBot.
+
+Inside Home Assistant there is no ClogBot login. Home Assistant signs people in and
+forwards them through its ingress proxy, so anything without the API token must come
+from that proxy's address.
 """
 
 from __future__ import annotations
@@ -50,6 +54,10 @@ CUPS = web.AppKey("cups", object)
 LOGS = web.AppKey("logs", object)
 BACKGROUND = web.AppKey("background", set)
 EDIT_LOCK = web.AppKey("edit_lock", asyncio.Lock)
+INGRESS = web.AppKey("ingress", tuple)
+MQTT = web.AppKey("mqtt", object)
+
+INGRESS_PROXY = ("172.30.32.2",)  # the Supervisor's ingress proxy
 
 WEB_DIR = Path(__file__).parent / "web"
 PUBLIC_API = {"/api/health", "/api/session", "/api/login", "/api/logout"}
@@ -95,6 +103,9 @@ def _session_ok(request: web.Request) -> bool:
 @web.middleware
 async def security_middleware(request: web.Request, handler):
     path = request.path
+    if request.app[AUTH].homeassistant and path != "/api/health" and not _bearer_ok(request):
+        if request.remote not in request.app[INGRESS]:
+            return _error(403, "open ClogBot from the Home Assistant sidebar")
     if path.startswith("/api/") and path not in PUBLIC_API:
         if not _bearer_ok(request):
             if not _session_ok(request):
@@ -182,7 +193,7 @@ async def session(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "version": __version__,
-            "auth": "disabled" if auth.disabled else ("password" if auth.configured else "unconfigured"),
+            "auth": auth.mode if auth.disabled else ("password" if auth.configured else "unconfigured"),
             "signed_in": _session_ok(request) or _bearer_ok(request),
         }
     )
@@ -519,7 +530,9 @@ async def settings_view(request: web.Request) -> web.Response:
             "check_interval_minutes": s.check_interval_minutes,
             "stagger_minutes": s.stagger_minutes,
             "job_timeout_minutes": s.job_timeout_minutes,
-            "auth": "disabled" if auth.disabled else "password",
+            "auth": auth.mode,
+            "homeassistant": s.homeassistant,
+            "mqtt": request.app[MQTT].status() if request.app[MQTT] else "off",
             "every_days_range": [MIN_EVERY_DAYS, MAX_EVERY_DAYS],
         }
     )
@@ -539,6 +552,8 @@ def create_app(
     auth: Auth | None = None,
     cups: Any = None,
     log_buffer: LogBuffer | None = None,
+    mqtt: Any = None,
+    ingress: tuple[str, ...] = INGRESS_PROXY,
 ) -> web.Application:
     app = web.Application(middlewares=[security_middleware], client_max_size=64 * 1024)
     app[SCHEDULER] = scheduler
@@ -548,6 +563,8 @@ def create_app(
     app[LOGS] = log_buffer
     app[BACKGROUND] = set()
     app[EDIT_LOCK] = asyncio.Lock()
+    app[INGRESS] = ingress
+    app[MQTT] = mqtt
     p = "/api/printers/{printer_id}"
     app.add_routes(
         [

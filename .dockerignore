@@ -4,3 +4,6 @@ config
 research
 tests
 **/__pycache__
+ha-app
+.github
+docs

@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.2.0
+
+- First Home Assistant app release.
+- Opens from the Home Assistant sidebar, with no separate login.
+- A device per printer over MQTT: status, last print, next print due, last result,
+  printer state, overdue, ink levels and a "Print test page" button.
+- Ten rotating test page designs and four ink levels (Light, Standard, Heavy, Full page).
+- Nozzle check and head cleaning for Epson printers.

@@ -1,0 +1,5 @@
+# Home Assistant app repository. Add https://github.com/partytimeexcellent/clogbot
+# in Settings > Apps > App store > ⋮ > Repositories.
+name: ClogBot
+url: https://github.com/partytimeexcellent/clogbot
+maintainer: partytimeexcellent

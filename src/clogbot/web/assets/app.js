@@ -604,10 +604,21 @@ async function pageSettings() {
         row('Checks every', `${s.check_interval_minutes} minutes`),
         row('Gap between printers', `${s.stagger_minutes} minutes`),
         row('Job timeout', `${s.job_timeout_minutes} minutes`),
-        row('Web admin login', s.auth === 'disabled' ? 'Off' : 'Password'),
+        row('Web admin login', { disabled: 'Off', homeassistant: 'Home Assistant' }[s.auth] || 'Password'),
+        row('Home Assistant entities (MQTT)', MQTT_LABELS[s.mqtt] || s.mqtt),
         row('Config folder', h('code', null, s.config_dir))),
-      h('p', { class: 'hint' }, 'These come from environment variables (CLOGBOT_*, TZ) or clogbot.yaml in the config folder. Change them there and restart ClogBot.')));
+      h('p', { class: 'hint' }, s.homeassistant
+        ? 'These come from the ClogBot app’s Configuration tab in Home Assistant. Change them there and restart the app.'
+        : 'These come from environment variables (CLOGBOT_*, TZ) or clogbot.yaml in the config folder. Change them there and restart ClogBot.')));
 }
+
+const MQTT_LABELS = {
+  off: 'Off',
+  connecting: 'Connecting…',
+  connected: 'Connected',
+  retrying: 'Can’t reach the MQTT broker; retrying',
+  no_broker: 'No MQTT broker found. Install the Mosquitto broker app.',
+};
 
 // ------------------------------------------------------------------ login and routing
 
@@ -679,7 +690,7 @@ async function boot() {
     try { Object.assign(session.info, { timezone: (await api('settings')).timezone }); } catch { /* not essential */ }
   }
   document.getElementById('nav').hidden = !session.info.signed_in;
-  document.getElementById('signout').hidden = session.info.auth === 'disabled';
+  document.getElementById('signout').hidden = session.info.auth !== 'password';
   route();
 }
 

@@ -1,0 +1,26 @@
+configuration:
+  log_level:
+    name: Log level
+    description: How much ClogBot writes to the app's Log tab.
+  webhook_url:
+    name: Webhook URL
+    description: >-
+      Optional. ClogBot posts a small JSON message here when a page prints, fails or is
+      overdue, for example an ntfy topic or a Node-RED flow.
+  mqtt:
+    name: Home Assistant entities
+    description: >-
+      Create a device per printer with status, last print, next due, ink levels and a
+      Print button. Needs an MQTT broker, such as the Mosquitto broker app.
+  mqtt_host:
+    name: MQTT broker host
+    description: Leave empty to use the broker Home Assistant provides (Mosquitto broker app).
+  mqtt_port:
+    name: MQTT broker port
+    description: Only used with a broker host above. Usually 1883.
+  mqtt_username:
+    name: MQTT username
+    description: Only used with a broker host above.
+  mqtt_password:
+    name: MQTT password
+    description: Only used with a broker host above.
