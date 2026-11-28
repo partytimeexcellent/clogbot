@@ -26,12 +26,20 @@ Keeps idle inkjet printers from clogging by printing a small colour page on a sc
 
 Needs Home Assistant OS or a Supervised install. Click the button above, or go to **Settings > Apps > App store**, open the **⋮** menu, choose **Repositories** and add `https://github.com/partytimeexcellent/clogbot`. Then install **ClogBot**, start it, and open it from the sidebar. Setup is in the app's Documentation tab ([ha-app/DOCS.md](ha-app/DOCS.md)).
 
-## Quick start (Docker)
+## Docker
+
+For any Docker host, including Home Assistant Container or Core installs. Images are built for amd64 and arm64 (for example a Raspberry Pi).
 
 ```bash
+mkdir clogbot && cd clogbot
+curl -fsSLO https://raw.githubusercontent.com/partytimeexcellent/clogbot/main/docker-compose.yml
 echo 'CLOGBOT_ADMIN_PASSWORD=choose-a-long-password' > .env
-docker compose up -d --build
+docker compose up -d
 ```
+
+Edit `TZ` in `docker-compose.yml` to your timezone first. To update, run `docker compose pull && docker compose up -d`. To pin a version, change `latest` to a release such as `0.2.0`.
+
+To build from source instead, clone the repo, swap the `image:` line for `build: .` in `docker-compose.yml`, and run `docker compose up -d --build`.
 
 Open `http://<server>:8080`, sign in, and add your printer by its IP address. "Check printer" talks to the printer without printing anything.
 

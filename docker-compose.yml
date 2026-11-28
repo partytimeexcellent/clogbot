@@ -1,7 +1,7 @@
 services:
   clogbot:
-    build: .
-    # image: ghcr.io/partytimeexcellent/clogbot:latest   # prebuilt, instead of build: .
+    image: ghcr.io/partytimeexcellent/clogbot:latest   # prebuilt for amd64 and arm64
+    # build: .                       # or build from a clone of the repo: docker compose up -d --build
     container_name: clogbot
     restart: unless-stopped
     ports:
