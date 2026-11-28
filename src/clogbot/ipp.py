@@ -73,9 +73,15 @@ _request_ids = itertools.count(1)
 class IPPError(Exception):
     """The request failed: network, HTTP or IPP status."""
 
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, http_status: int | None = None):
         self.status = status
+        self.http_status = http_status
         super().__init__(message)
+
+    @property
+    def not_found(self) -> bool:
+        """Nothing at this path: the printer itself may be at another one."""
+        return self.http_status in (400, 404) or self.status in (0x0400, 0x0406)
 
 
 @dataclass
@@ -401,7 +407,7 @@ class IPPClient:
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
             raise IPPError(f"cannot reach {self.endpoint.printer_uri}: {exc.__class__.__name__}: {exc}") from exc
         if status != 200:
-            raise IPPError(f"HTTP {status} from {self.endpoint.http_url}")
+            raise IPPError(f"HTTP {status} from {self.endpoint.http_url}", http_status=status)
         response = decode_response(data)
         if not response.ok:
             message = response.operation.get("status-message") or f"IPP status 0x{response.status:04x}"
@@ -485,3 +491,30 @@ class IPPClient:
 
     async def cancel_job(self, job_id: int) -> None:
         await self.request(CANCEL_JOB, operation_attrs=self._job_attrs(job_id))
+
+
+# Where printers answer IPP. Most use /ipp/print; Brother uses /ipp/port1.
+PRINTER_PATHS = ("/ipp/print", "/ipp/port1", "/ipp", "/ipp/printer")
+
+
+async def find_printer(
+    uri: str, requested: list[str] | None = None, *, timeout: float = 15
+) -> tuple[str, dict[str, Any]]:
+    """Get-Printer-Attributes at ``uri``. If nothing is there and ``uri`` uses one of the
+    usual printer paths, try the others. Returns the address that answered and its
+    attributes, or raises the first error."""
+    parts = urlsplit(uri)
+    paths = [parts.path or "/"]
+    if parts.scheme in ("ipp", "ipps") and paths[0].rstrip("/") in ("", *PRINTER_PATHS):
+        paths += [p for p in PRINTER_PATHS if p != paths[0]]
+    first: IPPError | None = None
+    for path in paths:
+        candidate = parts._replace(path=path).geturl()
+        try:
+            return candidate, await IPPClient(candidate, timeout=timeout).get_printer_attributes(requested)
+        except IPPError as exc:
+            first = first or exc
+            if not exc.not_found:
+                break  # unreachable or refused: other paths won't help
+    assert first is not None
+    raise first

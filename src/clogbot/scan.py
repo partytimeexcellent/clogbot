@@ -163,13 +163,12 @@ async def _is_open(host: str, port: int, timeout: float) -> bool:
 async def identify(host: str, port: int = IPP_PORT, timeout: float = 8) -> list[Found]:
     """What answers IPP at this address: a printer, or a CUPS server's shared queues."""
     netloc = host if port == IPP_PORT else f"{host}:{port}"
-    uri = f"ipp://{netloc}/ipp/print"
     try:
-        attrs = await ipp.IPPClient(uri, timeout=timeout).get_printer_attributes(_ATTRS)
+        uri, attrs = await ipp.find_printer(f"ipp://{netloc}/ipp/print", _ATTRS, timeout=timeout)
         return [Found(host, "ipp", uri, _name(attrs), str(attrs.get("printer-make-and-model") or ""), _driverless(attrs))]
     except ipp.IPPError as exc:
         first = exc
-    # Not a printer at /ipp/print: maybe a CUPS server sharing printers.
+    # Not a printer at any usual path: maybe a CUPS server sharing printers.
     try:
         client = ipp.IPPClient(f"ipp://{netloc}/", timeout=timeout)
         response = await client.request(

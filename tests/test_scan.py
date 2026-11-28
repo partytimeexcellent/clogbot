@@ -152,3 +152,63 @@ async def test_scan_api(client, monkeypatch):
 async def test_scan_needs_sign_in_and_csrf(aiohttp_client, setup, client):  # noqa: F811
     r = await client.post("/api/scan", json={"network": "10.0.0.0/24"})
     assert r.status == 403
+
+
+# ------------------------------------------------------------------ printers at other paths
+
+
+async def _brother(aiohttp_server):
+    """A printer that answers only at /ipp/port1, as Brother printers do."""
+    calls = []
+
+    async def port1(request):
+        calls.append(request.path)
+        return web.Response(body=_ipp_response(
+            [("printer-make-and-model", ipp.TAG_TEXT, "Brother MFC-J1010DW"),
+             ("document-format-supported", ipp.TAG_MIME, "image/urf")],
+        ), content_type="application/ipp")
+
+    async def missing(request):
+        calls.append(request.path)
+        raise web.HTTPNotFound()
+
+    app = web.Application()
+    app.router.add_post("/ipp/port1", port1)
+    app.router.add_post("/{tail:.*}", missing)
+    return await aiohttp_server(app), calls
+
+
+async def test_find_printer_tries_the_usual_paths(aiohttp_server):
+    server, calls = await _brother(aiohttp_server)
+    uri, attrs = await ipp.find_printer(f"ipp://127.0.0.1:{server.port}/ipp/print", ["all"])
+    assert uri == f"ipp://127.0.0.1:{server.port}/ipp/port1"
+    assert attrs["printer-make-and-model"] == "Brother MFC-J1010DW"
+    assert calls == ["/ipp/print", "/ipp/port1"]
+
+
+async def test_find_printer_leaves_other_paths_alone(aiohttp_server):
+    server, calls = await _brother(aiohttp_server)
+    with pytest.raises(ipp.IPPError) as err:
+        await ipp.find_printer(f"ipp://127.0.0.1:{server.port}/printers/Queue", ["all"])
+    assert err.value.not_found and calls == ["/printers/Queue"]
+
+
+async def test_find_printer_stops_when_unreachable():
+    with pytest.raises(ipp.IPPError, match="cannot reach") as err:
+        await ipp.find_printer("ipp://127.0.0.1:9/ipp/print", ["all"], timeout=2)
+    assert not err.value.not_found
+
+
+async def test_scan_finds_a_brother_printer(aiohttp_server):
+    server, _ = await _brother(aiohttp_server)
+    [found] = await scan.identify("127.0.0.1", server.port)
+    assert found.mode == "ipp" and found.uri == f"ipp://127.0.0.1:{server.port}/ipp/port1"
+    assert found.driverless and found.name == "Brother MFC-J1010DW"
+
+
+async def test_check_printer_reports_the_path_that_answered(client, aiohttp_server):  # noqa: F811
+    server, _ = await _brother(aiohttp_server)
+    r = await client.post("/api/check", json={"mode": "ipp", "uri": f"ipp://127.0.0.1:{server.port}/ipp/print"}, headers=CSRF)
+    body = await r.json()
+    assert body["uri"] == f"ipp://127.0.0.1:{server.port}/ipp/port1"
+    assert "unreachable" not in " ".join(body["problems"])

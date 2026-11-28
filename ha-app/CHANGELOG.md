@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Finds printers that answer at addresses other than /ipp/print, such as Brother
+  printers (/ipp/port1), both when searching and in "Check printer".
+
 ## 0.3.1
 
 - "Find printers on my network" is now a button instead of a text link.

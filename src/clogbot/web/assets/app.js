@@ -454,6 +454,7 @@ async function pageEdit(id) {
     try {
       const r = await api('check', { method: 'POST', body: { mode: f.mode.value, uri, media: f.media.value } });
       const info = r.printer || {};
+      if (r.uri) f.uri.value = r.uri;
       checkOut.replaceChildren(h('div', { class: 'note ' + (r.ok ? 'ok' : 'warn') },
         h('strong', null, r.ok ? `Found ${r.name || 'the printer'}. It’s ready for ClogBot.` : (info.model ? `Found ${r.name || info.model}, but:` : 'Couldn’t use this printer:')),
         r.problems.length ? h('ul', null, r.problems.map((x) => h('li', null, x))) : null,

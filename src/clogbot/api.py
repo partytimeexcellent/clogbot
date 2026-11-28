@@ -456,11 +456,15 @@ async def check_printer(request: web.Request) -> web.Response:
     uri = str(body.get("uri") or "").strip()
     if problem := validate_printer_uri(mode, uri):
         return _error(400, problem)
-    client = ipp.IPPClient(uri, timeout=15)
+    requested = PREFLIGHT_ATTRS + ["printer-info", "printer-name"]
     try:
-        attrs = await client.get_printer_attributes(PREFLIGHT_ATTRS + ["printer-info", "printer-name"])
+        if mode == "ipp":
+            uri, attrs = await ipp.find_printer(uri, requested)
+        else:
+            attrs = await ipp.IPPClient(uri, timeout=15).get_printer_attributes(requested)
     except ipp.IPPError as exc:
         return web.json_response({"ok": False, "problems": [f"printer unreachable: {exc}"]})
+    client = ipp.IPPClient(uri, timeout=15)
     problems: list[str] = []
     try:
         check_ready(attrs)
@@ -495,6 +499,7 @@ async def check_printer(request: web.Request) -> web.Response:
         {
             "ok": not problems,
             "problems": problems,
+            "uri": uri,  # may differ from the one sent: the printer answered at another path
             "printer": summary,
             "media": media_keyword,
             "name": attrs.get("printer-info") or attrs.get("printer-make-and-model") or attrs.get("printer-name"),
