@@ -469,6 +469,70 @@ async function pageEdit(id) {
     }
   });
 
+  // "Find printers": looks for printers on the network, prints nothing.
+  const scanNet = h('input', { type: 'text', id: 'f-scan', autocomplete: 'off', spellcheck: 'false', placeholder: '192.168.1.0/24' });
+  const scanBtn = h('button', { type: 'button', class: 'secondary' }, 'Search');
+  const scanOut = h('div', { class: 'scan-results', 'aria-live': 'polite' });
+  const scanBox = h('div', { class: 'scan-box', hidden: true },
+    h('label', { for: 'f-scan' }, 'Your network'),
+    h('div', { class: 'row' }, scanNet, scanBtn),
+    h('p', { class: 'hint' }, 'Like 192.168.1.0/24, or just 192.168.1. It’s the start of your computer’s or the printer’s IP address. Takes a few seconds; nothing prints.'),
+    scanOut);
+  const findBtn = h('button', { type: 'button', class: 'link' }, 'Find printers on my network');
+  const usePrinter = (x) => {
+    f.mode.value = x.mode;
+    setUriHint();
+    f.uri.value = x.uri;
+    if (!f.name.value.trim() && x.name) f.name.value = x.name;
+    scanBox.hidden = true;
+    checkBtn.click();
+  };
+  const foundRow = (x) => h('li', { class: 'scan-item' },
+    h('div', { class: 'scan-text' },
+      h('strong', null, x.name || x.model || x.address),
+      h('span', { class: 'muted small' }, [x.model && x.model !== x.name ? x.model : null, x.address, x.mode === 'cups_remote' ? 'shared by a CUPS server' : null].filter(Boolean).join(' · ')),
+      !x.driverless && h('span', { class: 'small warn-text' }, 'Needs a printer driver, which ClogBot doesn’t support yet.')),
+    x.added
+      ? h('a', { class: 'badge ok', href: `#/printer/${enc(x.added)}` }, 'Already added')
+      : h('button', { type: 'button', class: 'secondary', disabled: !x.driverless, onclick: () => usePrinter(x) }, 'Use this'));
+  const runScan = async () => {
+    const network = scanNet.value.trim();
+    if (!network) { scanNet.focus(); return; }
+    scanBtn.disabled = true;
+    scanBtn.textContent = 'Searching…';
+    scanOut.replaceChildren(h('p', { class: 'muted small' }, 'Looking for printers…'));
+    try {
+      const r = await api('scan', { method: 'POST', body: { network } });
+      scanNet.value = r.network;
+      try { localStorage.setItem('clogbot.scan', r.network); } catch { /* private window */ }
+      scanOut.replaceChildren(
+        r.printers.length
+          ? h('ul', { class: 'scan-list' }, r.printers.map(foundRow))
+          : h('div', { class: 'note warn' }, `No printers answered in ${r.network}. Check the printer is on and connected, and that this is the network it’s on.`),
+        h('p', { class: 'hint' }, `Searched ${r.scanned} addresses in ${r.seconds} s.`));
+    } catch (e) {
+      scanOut.replaceChildren(h('div', { class: 'note bad' }, e.message));
+    } finally {
+      scanBtn.disabled = false;
+      scanBtn.textContent = 'Search';
+    }
+  };
+  scanBtn.addEventListener('click', runScan);
+  scanNet.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runScan(); } });
+  findBtn.addEventListener('click', async () => {
+    scanBox.hidden = !scanBox.hidden;
+    if (scanBox.hidden) return;
+    scanNet.focus();
+    if (scanNet.value) return;
+    let saved = null;
+    try { saved = localStorage.getItem('clogbot.scan'); } catch { /* private window */ }
+    if (saved) { scanNet.value = saved; return; }
+    try {
+      const { networks } = await api('scan');
+      if (networks.length && !scanNet.value) scanNet.value = networks[0];
+    } catch { /* type it instead */ }
+  });
+
   const errors = h('div');
   const field = (label, control, ...extra) => h('div', { class: 'field' }, h('label', { for: control.id }, label), control, ...extra);
 
@@ -479,7 +543,7 @@ async function pageEdit(id) {
     h('div', { class: 'field' },
       h('label', { for: 'f-uri' }, 'Address'),
       h('div', { class: 'row' }, f.uri, checkBtn),
-      uriHint, checkOut),
+      uriHint, findBtn, scanBox, checkOut),
     h('div', { class: 'field' },
       h('span', { class: 'label' }, 'Print every'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Common intervals' }, chips),
@@ -502,7 +566,7 @@ async function pageEdit(id) {
     h('details', { class: 'advanced' },
       h('summary', null, 'Advanced'),
       field('Overdue warning after (days)', f.overdue, h('p', { class: 'hint' }, 'Sends an “overdue” webhook when a print is this late, for example because the printer was off.')),
-      isNew && field('ID', f.id, h('p', { class: 'hint' }, 'Used in the API and webhook. Lowercase letters, digits, - and _. Can’t be changed later.'))),
+      isNew && field('Printer ID', f.id, h('p', { class: 'hint' }, 'A short code name other tools use for this printer: Home Assistant uses it to link the printer to its entities, and it appears in webhook messages and API addresses. Leave it empty to make one from the name (“Office EcoTank” becomes office-ecotank). It can’t be changed later, because that would break those links. Lowercase letters, numbers, - and _ only.'))),
     h('div', { class: 'form-actions' },
       h('div', { class: 'actions' },
         h('button', { type: 'submit' }, isNew ? 'Add printer' : 'Save'),

@@ -266,3 +266,14 @@ dialog .actions { justify-content: flex-end; margin-top: 1.2rem; }
 .design-option.unavailable img { filter: grayscale(1); opacity: .3; }
 .level-note { display: block; color: var(--warn); }
 .level-note:empty { display: none; }
+
+/* Find printers */
+.scan-box { margin-top: .6rem; padding: .75rem; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.scan-box > label { display: block; font-weight: 600; margin-bottom: .3rem; }
+.scan-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.scan-item { display: flex; gap: .75rem; align-items: center; justify-content: space-between; padding: .5rem .65rem; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.scan-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.scan-item > .badge, .scan-item > button { flex: none; }
+.warn-text { color: var(--warn); }
+.field > button.link { color: var(--accent); padding: .35rem 0; margin-top: .25rem; }
+.field > button.link:hover { text-decoration: underline; }

@@ -110,16 +110,15 @@ IPP has no maintenance operation, but Epson printers accept their own remote-mod
 
 ## Web admin
 - **Printers list:** status, ink levels, last and next print, and buttons to pause, print now and find the printer (flashes its lights, using `Identify-Printer`).
-- **Add or edit a printer:** discovered printers to pick from (standalone with host networking), a manual URI or IP, and a USB device list. A "check" button uses `Validate-Job` and prints nothing.
+- **Add or edit a printer:** "Find printers on my network" (built in 0.3.0: probes port 631 across a private subnet and asks each answer with Get-Printer-Attributes, or CUPS-Get-Printers for CUPS servers, so it works without host networking; the subnet comes from the Supervisor in the app, from existing printers, or from the person), a manual URI or IP, and a USB device list. A "check" button uses `Validate-Job` and prints nothing.
 - **Other pages:** history for each printer, a preview of the test page, global settings, a link to the CUPS admin page for `usb` and `driver` printers, and a log viewer.
 - **Login (standalone):** password from `CLOGBOT_ADMIN_PASSWORD`. Turning the login off needs an explicit `CLOGBOT_AUTH=disabled`, not an empty password.
 
 ## Packaging
 - **Image:** one image on GHCR, built for amd64 and aarch64, using a Debian slim base. Debian has the `printer-driver-escpr` package.
-- **Contents:** the app starts `cupsd` itself and restarts it if it exits, so no s6-overlay is needed. Python asyncio with aiohttp and PyYAML. The test page is a hand-written PDF, so there is no Pillow. Zeroconf (discovery) and pysnmp (opt-in skip) come in later phases.
+- **Contents:** the app starts `cupsd` itself and restarts it if it exits, so no s6-overlay is needed. Python asyncio with aiohttp and PyYAML. The test page is a hand-written PDF, so there is no Pillow. pysnmp (opt-in skip) come in later phases.
 - **Standalone docker-compose:**
-  - `network_mode: host` is optional and only needed for discovery. It works on Linux only, and port 631 never opens.
-  - Otherwise `ports: 8080:8080` and manual printer addresses.
+  - `ports: 8080:8080`. Host networking isn't needed, even for finding printers.
   - `/dev/bus/usb` mapped in with the device rule above.
   - `./config:/config` volume and the `TZ` variable.
 - **Home Assistant app:**

@@ -7,8 +7,9 @@ every ink, only when the printer hasn't printed for a while.
 ## Setup
 
 1. Start the app, then open **ClogBot** from the sidebar.
-2. Click **Add printer** and enter the printer's IP address, for example
-   `ipp://192.168.1.50/ipp/print`. Click **Check printer** to make sure ClogBot can reach it.
+2. Click **Add printer**, then **Find printers on my network** and **Search**. Pick your
+   printer from the list, and ClogBot checks it can reach it (nothing prints). You can
+   also type the printer's IP address, for example `192.168.1.50`, and click **Check printer**.
 3. Choose how often to print, the hours printing is allowed, how much ink each page uses,
    and which designs to rotate through. Then save.
 
@@ -50,6 +51,10 @@ To be told when a printer needs attention, make an automation that triggers on t
   one Home Assistant provides. Leave them empty to use the Mosquitto broker app.
 
 ## Notes
+
+- **Find printers** tries the printing port (631) on each address in your home network and
+  asks whatever answers what it is. It reads your network's address from Home Assistant,
+  which is why the app asks for read-only access to the Supervisor API.
 
 - Printer settings and print history are kept in the app's data, so they're included in
   Home Assistant backups.

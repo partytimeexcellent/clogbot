@@ -8,6 +8,7 @@
 Keeps idle inkjet printers from clogging by printing a small colour page on a schedule.
 
 - Works with AirPrint / IPP Everywhere printers with no drivers, and with printers shared by another CUPS server. USB and driver printers are coming.
+- Finds the printers on your network for you, with no host networking needed
 - Handles several printers, each with its own schedule
 - Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back
 - Never prints twice: jobs are tracked to completion and cancelled before any retry
@@ -41,7 +42,7 @@ Edit `TZ` in `docker-compose.yml` to your timezone first. To update, run `docker
 
 To build from source instead, clone the repo, swap the `image:` line for `build: .` in `docker-compose.yml`, and run `docker compose up -d --build`.
 
-Open `http://<server>:8080`, sign in, and add your printer by its IP address. "Check printer" talks to the printer without printing anything.
+Open `http://<server>:8080`, sign in, and add your printer: **Find printers on my network** lists the ones it finds, or type its IP address. "Check printer" talks to the printer without printing anything.
 
 You can also write `config/printers.yaml` by hand while ClogBot is stopped; see `config.example/printers.yaml`.
 
@@ -69,6 +70,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/printe
 | PUT | `/api/printers/{id}` | Change a printer's settings (only the fields you send) |
 | DELETE | `/api/printers/{id}` | Remove a printer |
 | POST | `/api/check` | Test `{"mode", "uri"}` without printing |
+| GET | `/api/scan` | Networks worth searching for printers |
+| POST | `/api/scan` | Find printers in `{"network": "192.168.1.0/24"}` (private networks, /22 or smaller) |
 | POST | `/api/printers/{id}/nozzle-check` | Epson only: print a nozzle check pattern |
 | POST | `/api/printers/{id}/clean-heads` | Epson only: clean the print head (at most 2 per 6 hours) |
 

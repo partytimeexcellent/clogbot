@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import __version__, designs, epson, ipp, logo
+from . import __version__, designs, epson, ipp, logo, scan
 from .auth import COOKIE, Auth
 from .config import (
     MAX_EVERY_DAYS,
@@ -56,6 +56,8 @@ BACKGROUND = web.AppKey("background", set)
 EDIT_LOCK = web.AppKey("edit_lock", asyncio.Lock)
 INGRESS = web.AppKey("ingress", tuple)
 MQTT = web.AppKey("mqtt", object)
+HOST_NETWORKS = web.AppKey("host_networks", object)
+SCAN_LOCK = web.AppKey("scan_lock", asyncio.Lock)
 
 INGRESS_PROXY = ("172.30.32.2",)  # the Supervisor's ingress proxy
 
@@ -501,6 +503,32 @@ async def check_printer(request: web.Request) -> web.Response:
     )
 
 
+async def scan_networks(request: web.Request) -> web.Response:
+    """Networks worth scanning, most likely first."""
+    lookup = request.app[HOST_NETWORKS]
+    host = await lookup() if lookup else []
+    uris = [p.uri for p in request.app[SCHEDULER].printers.values()]
+    return web.json_response({"networks": scan.guess_networks(uris, host)})
+
+
+async def scan_network(request: web.Request) -> web.Response:
+    """Look for printers in a local network. Prints nothing."""
+    body = await _json_body(request)
+    try:
+        network = scan.parse_network(str(body.get("network") or ""))
+    except scan.ScanError as exc:
+        return _error(400, str(exc))
+    lock = request.app[SCAN_LOCK]
+    if lock.locked():
+        return _error(409, "a scan is already running")
+    async with lock:
+        result = await scan.scan(network)
+    known = {p.uri: p.id for p in request.app[SCHEDULER].printers.values()}
+    for found in result["printers"]:
+        found["added"] = known.get(found["uri"])
+    return web.json_response(result)
+
+
 # ------------------------------------------------------------------ logs and settings
 
 
@@ -554,6 +582,7 @@ def create_app(
     log_buffer: LogBuffer | None = None,
     mqtt: Any = None,
     ingress: tuple[str, ...] = INGRESS_PROXY,
+    host_networks: Any = None,
 ) -> web.Application:
     app = web.Application(middlewares=[security_middleware], client_max_size=64 * 1024)
     app[SCHEDULER] = scheduler
@@ -565,6 +594,8 @@ def create_app(
     app[EDIT_LOCK] = asyncio.Lock()
     app[INGRESS] = ingress
     app[MQTT] = mqtt
+    app[HOST_NETWORKS] = host_networks
+    app[SCAN_LOCK] = asyncio.Lock()
     p = "/api/printers/{printer_id}"
     app.add_routes(
         [
@@ -577,6 +608,8 @@ def create_app(
             web.get("/api/designs/{design_id}.svg", design_thumbnail),
             web.post("/api/printers", create_printer),
             web.post("/api/check", check_printer),
+            web.get("/api/scan", scan_networks),
+            web.post("/api/scan", scan_network),
             web.get(p, printer_detail),
             web.put(p, update_printer),
             web.delete(p, delete_printer),

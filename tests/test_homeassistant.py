@@ -380,5 +380,6 @@ def test_app_package_matches_the_code():
     assert set(app["options"]) <= set(app["schema"])
     assert app["ingress"] is True and app["ingress_port"] == 8080
     assert "mqtt:want" in app["services"]
+    assert app["hassio_api"] is True and "hassio_role" not in app  # default role: read-only info
     for name in ("icon.png", "logo.png", "dark_icon.png", "dark_logo.png", "DOCS.md", "CHANGELOG.md"):
         assert (root / "ha-app" / name).exists(), name

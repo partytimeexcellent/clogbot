@@ -1,7 +1,7 @@
 # ClogBot as a Home Assistant app. The image is built from the Dockerfile at the
 # repository root by .github/workflows/release.yml; keep "version" equal to the release tag.
 name: ClogBot
-version: "0.2.0"
+version: "0.3.0"
 slug: clogbot
 description: Prints a small colour page on a schedule so idle inkjet printers don't clog.
 url: https://github.com/partytimeexcellent/clogbot
@@ -16,6 +16,8 @@ ingress: true
 ingress_port: 8080
 panel_icon: mdi:printer-check
 panel_title: ClogBot
+# Read-only Supervisor API access, to learn the home network's address for "Find printers".
+hassio_api: true
 services:
   - mqtt:want
 options:

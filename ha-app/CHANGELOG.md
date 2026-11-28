@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- **Find printers on my network** when adding a printer: lists the AirPrint / IPP
+  Everywhere printers and CUPS-shared printers it finds, and fills in the address.
+- Clearer explanation of the printer ID.
+
 ## 0.2.0
 
 - First Home Assistant app release.

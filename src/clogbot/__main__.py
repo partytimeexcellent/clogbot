@@ -18,6 +18,7 @@ from .cups import Cups, CupsError
 from .events import Events
 from .logbuffer import LogBuffer
 from .mqtt import HaMqtt, settings_broker, supervisor_broker
+from .scan import supervisor_networks
 from .runner import Runner
 from .scheduler import Scheduler
 from .state import StateStore
@@ -78,7 +79,17 @@ async def run() -> int:
     mqtt = _make_mqtt(settings, scheduler)
     if mqtt:
         events.listeners.append(mqtt.notify)
-    app = create_app(scheduler, load_or_create_token(settings), auth=auth, cups=cups, log_buffer=log_buffer, mqtt=mqtt)
+    host_networks = None
+    if settings.homeassistant:
+        token = os.environ.get("SUPERVISOR_TOKEN", "")
+
+        async def host_networks() -> list[str]:
+            return await supervisor_networks(token)
+
+    app = create_app(
+        scheduler, load_or_create_token(settings), auth=auth, cups=cups, log_buffer=log_buffer, mqtt=mqtt,
+        host_networks=host_networks,
+    )
     app_runner = web.AppRunner(app, access_log=None)
     await app_runner.setup()
     await web.TCPSite(app_runner, settings.http_host, settings.http_port).start()
