@@ -23,11 +23,12 @@ log = logging.getLogger(__name__)
 
 
 def due_at(printer: PrinterConfig, state: PrinterState) -> datetime | None:
-    """When the next print is due; None means "now" (never printed successfully).
+    """When the next print is due; None means "now".
 
-    With skip_if_used, someone else printing counts like a test page: the timer starts
+    A printer that has never printed counts from when it was added, so adding one
+    doesn't print a page straight away. With skip_if_used, someone else printing counts like a test page: the timer starts
     again from when the page counter went up."""
-    last = state.last_success_dt
+    last = state.last_success_dt or state.added_dt
     used = state.last_used_dt if printer.skip_if_used else None
     if used and (last is None or used > last):
         last = used
@@ -40,7 +41,7 @@ def skipped(printer: PrinterConfig, state: PrinterState, now: datetime) -> bool:
     """A test page would be due by now, but the printer was used since the last one."""
     if not printer.skip_if_used or printer.paused or state.last_used_dt is None:
         return False
-    last = state.last_success_dt
+    last = state.last_success_dt or state.added_dt
     if last is not None and state.last_used_dt <= last:
         return False
     return last is None or now >= last + timedelta(days=printer.every_days)
@@ -118,6 +119,10 @@ class Scheduler:
 
     def set_printers(self, printers: list[PrinterConfig]) -> None:
         self.printers = {p.id: p for p in printers}
+        now = self.clock().isoformat(timespec="seconds")
+        for p in printers:
+            if p.id not in self.store.printers:  # new to ClogBot: start its timer now
+                self.store.get(p.id).added = now
 
     def is_running(self, printer_id: str) -> bool:
         return printer_id in self._running

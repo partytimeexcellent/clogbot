@@ -96,6 +96,8 @@ def make(tmp_path, results, printers=None, stagger=0):
         sleeps.append(s)
 
     sched = Scheduler(settings, printers or [printer()], store, FakeRunner(results), events, clock=clock, sleep=fake_sleep)
+    for p in sched.printers.values():
+        store.get(p.id).added = None  # known from before, never printed: due now
     return sched, store, emitted, clock, sleeps
 
 
@@ -402,3 +404,33 @@ async def test_a_manual_nozzle_check_restarts_the_count(tmp_path):
     store.get("eco").pages_since_check = 2
     await sched.maintain("eco", "nozzle_check")
     assert store.get("eco").pages_since_check == 0
+
+
+# ------------------------------------------------------------------ newly added printers
+
+
+async def test_a_new_printer_waits_a_cycle_before_its_first_page(tmp_path):
+    sched, store, emitted, clock, _ = make(tmp_path, [Outcome(PRINTED, "printed")])
+    sched.set_printers([printer(), printer(id="new", name="New")])
+    state = store.get("new")
+    assert state.added == at(2, 10).isoformat(timespec="seconds")
+    assert due_at(sched.printers["new"], state) == at(2, 10) + timedelta(days=7)
+
+    await sched.tick()
+    await settle(sched)
+    assert [e["printer_id"] for e in emitted if e["event"] == "printed"] == ["eco"]  # only the known one
+
+    clock.now = at(9, 10)
+    await sched.tick()
+    await settle(sched)
+    assert store.get("new").last_result == PRINTED
+
+
+async def test_saving_printers_again_doesnt_restart_the_timer(tmp_path):
+    sched, store, _, clock, _ = make(tmp_path, [])
+    sched.set_printers([printer(id="new", name="New")])
+    first = store.get("new").added
+    clock.now = at(5, 10)
+    sched.set_printers([printer(id="new", name="New", every_days=3)])
+    assert store.get("new").added == first
+    assert is_due(sched.printers["new"], store.get("new"), clock.now)  # 3 days after it was added

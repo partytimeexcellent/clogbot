@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- A newly added printer no longer prints a test page straight away: its first page is
+  due one cycle after it's added. Use **Print test page** for one sooner.
+
 ## 0.4.1
 
 - **Fix:** printers and history are now kept across updates and included in Home

@@ -12,7 +12,7 @@ Keeps idle inkjet printers from clogging by printing a small colour page on a sc
 - Handles several printers, each with its own schedule
 - Optional: skip the test page when the printer was used recently, using its page counter
 - Ink-low alerts by webhook and in Home Assistant
-- Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back
+- Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back; a newly added printer prints its first page N days after it's added
 - Never prints twice: jobs are tracked to completion and cancelled before any retry
 - Web admin: add and edit printers, choose any interval, see ink levels and history
 - Choose how much ink each print uses: light, standard, heavy or a full page

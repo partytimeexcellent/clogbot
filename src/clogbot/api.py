@@ -412,6 +412,7 @@ async def create_printer(request: web.Request) -> web.Response:
         if isinstance(result, web.Response):
             return result
         printer = sched.printers[str(body["id"]).strip()]
+        await sched.store.save()  # keep when it was added
         log.info("Added printer %s (%s)", printer.id, printer.uri)
         return web.json_response(_printer_view(request, printer), status=201)
 

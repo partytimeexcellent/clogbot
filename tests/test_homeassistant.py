@@ -134,8 +134,8 @@ async def test_through_ingress_no_login_needed(aiohttp_client, sched):
 def test_state_payload_before_first_print(sched):
     p = sched.printers["eco"]
     s = mqtt.state_payload(sched, p)
-    assert s["status"] == "due"  # never printed: due now, waiting for allowed hours or the next check
-    assert s["next_due"] == NOW.isoformat(timespec="seconds")  # never printed: due now
+    assert s["status"] == "ok"  # just added: the first page is a cycle away
+    assert s["next_due"] == (NOW + timedelta(days=p.every_days)).isoformat(timespec="seconds")
     assert s["last_print"] is None and s["overdue"] == "OFF" and s["inks"] == {}
 
 

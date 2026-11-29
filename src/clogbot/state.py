@@ -49,10 +49,15 @@ class PrinterState:
     last_used: str | None = None  # when the counter showed someone else printing
     skip_notified: str | None = None  # last_used value a "skipped" event was sent for
     low_inks: list[str] = field(default_factory=list)  # inks an "ink_low" event was sent for
+    added: str | None = None  # when ClogBot first saw this printer; the first test page counts from here
 
     @property
     def last_success_dt(self) -> datetime | None:
         return datetime.fromisoformat(self.last_success) if self.last_success else None
+
+    @property
+    def added_dt(self) -> datetime | None:
+        return datetime.fromisoformat(self.added) if self.added else None
 
     @property
     def last_used_dt(self) -> datetime | None:

@@ -53,7 +53,7 @@ async def test_status_and_print(client):
     r = await client.get("/api/status", headers=AUTH)
     body = await r.json()
     assert body["printers"][0]["id"] == "eco"
-    assert body["printers"][0]["next_due"] == "now"
+    assert body["printers"][0]["next_due"] == "2026-11-30T12:00:00+00:00"  # a week after it was added
 
     r = await client.post("/api/printers/eco/print?wait=true", headers=AUTH)
     assert r.status == 200
