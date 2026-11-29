@@ -337,10 +337,12 @@ dialog .actions { justify-content: flex-end; margin-top: 1.2rem; }
 
 /* Logo: the bot keeps its own colours on a light tile; the pixel wordmark takes the text colour. */
 .brand img { background: #fff; border: 2px solid var(--border); }
-/* In dark mode the bot is printed in reverse (light lines, dark body) instead of sitting on a white tile;
-   the hue turn keeps its ink stripes pink, cyan and yellow. */
+/* In dark mode the bot keeps its own colours and gets a thin white outline instead of a white tile. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .brand img { background: transparent; border-color: transparent; filter: invert(1) hue-rotate(180deg); }
+  :root:not([data-theme="light"]) .brand img {
+    background: transparent; border-color: transparent;
+    filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff);
+  }
 }
 .wordmark {
   display: block; width: 104px; height: 22px; background: var(--text);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- In dark mode the header icon keeps its colours, with a thin white outline.
+- Install guides for Docker, Synology and Unraid in the README.
+
 ## 0.5.1
 
 - The header icon no longer sits on a white tile in dark mode.
