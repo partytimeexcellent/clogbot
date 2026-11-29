@@ -124,17 +124,36 @@ function statusOf(p) {
   return { dot: 'ok', text: p.paused ? 'Ready (schedule paused)' : 'Ready' };
 }
 
-function inkBars(inks) {
+// Rubber-stamp label for a status from statusOf().
+function stampOf(p, st) {
+  if (p.activity) return { cls: 'busy', text: p.activity === 'printing' ? 'Printing' : 'Busy' };
+  if (st.dot === 'bad') return { cls: 'bad', text: 'Problem' };
+  if (st.dot === 'warn') return { cls: 'warn', text: 'Check me' };
+  if (st.dot === 'busy') return { cls: 'busy', text: 'Busy' };
+  if (p.paused) return { cls: 'paused', text: 'Paused' };
+  if (st.dot === 'ok') return { cls: 'ok', text: 'Ready' };
+  return { cls: '', text: 'New' };
+}
+function stamp(p, st) {
+  const s = stampOf(p, st);
+  return h('span', { class: 'stamp ' + s.cls, title: st.text }, s.text);
+}
+
+function inkBars(inks, { compact = false } = {}) {
   if (!inks || !inks.length) return null;
-  return h('div', { class: 'inks' }, inks.map((ink) => {
+  return h('div', { class: 'inks' + (compact ? ' compact' : '') }, inks.map((ink) => {
     const level = typeof ink.level === 'number' && ink.level >= 0 ? ink.level : null;
     const low = level != null && typeof ink.low === 'number' && level <= ink.low;
+    const name = (ink.name || '').replace(/ ink$/i, '');
     const fill = h('div', { class: 'ink-fill' });
-    fill.style.width = (level ?? 0) + '%';
-    if (/^#[0-9a-f]{6}$/i.test(ink.color || '')) fill.style.background = ink.color;
-    return h('div', { class: 'ink' + (low ? ' low' : ''), title: `${ink.name}: ${level ?? 'unknown'}%${low ? ' (low)' : ''}` },
-      h('div', { class: 'ink-label' }, h('span', null, (ink.name || '').replace(/ ink$/i, '')), h('span', null, level != null ? level + '%' : '?')),
-      h('div', { class: 'ink-bar' }, fill));
+    fill.style.height = (level ?? 0) + '%';
+    if (/^#[0-9a-f]{6}$/i.test(ink.color || '')) fill.style.backgroundColor = ink.color;
+    return h('div', { class: 'ink' + (low ? ' low' : ''), role: 'img', 'aria-label': `${name}: ${level ?? 'unknown'}%${low ? ', low' : ''}` },
+      h('div', { class: 'ink-tank', 'aria-hidden': 'true' }, fill),
+      h('div', { 'aria-hidden': 'true' },
+        h('div', { class: 'ink-level' }, level != null ? level + '%' : '?'),
+        h('div', { class: 'ink-name' }, name)),
+      low && h('div', { class: 'ink-low', 'aria-hidden': 'true' }, 'Refill soon'));
   }));
 }
 
@@ -219,9 +238,10 @@ function startRefresh(fn, ms = 8000) {
 async function pagePrinters() {
   const render = async () => {
     const data = await api('status');
-    const head = h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Printers'), h('p', { class: 'sub muted' }, 'ClogBot prints a small colour page on a schedule so print heads don’t dry out.')),
-      h('a', { class: 'button', href: '#/add' }, 'Add printer'));
+    const head = h('div', { class: 'page-head hero' },
+      h('img', { class: 'hero-bot', src: 'assets/icon.svg', alt: '' }),
+      h('div', null, h('h1', null, 'Keep the ink moving.'), h('p', { class: 'sub' }, 'ClogBot prints a small colour page on a schedule so your printers’ heads don’t dry out.')),
+      h('a', { class: 'button secondary', href: '#/add' }, '+ Add printer'));
     if (!data.printers.length) {
       app.replaceChildren(head, h('div', { class: 'card empty' },
         h('h2', null, 'No printers yet'),
@@ -241,10 +261,11 @@ function printerCard(p) {
   return h('article', { class: 'card' },
     h('div', { class: 'printer-head' },
       h('div', null,
+        h('p', { class: 'kicker' }, p.paused ? 'Schedule paused' : `Every ${days(p.every_days)}`),
         h('h2', null, h('a', { href: `#/printer/${enc(p.id)}` }, p.name)),
         h('div', { class: 'muted small' }, info.model || p.uri)),
-      h('span', { class: 'badge' + (p.paused ? ' warn' : '') }, p.paused ? 'Paused' : `Every ${days(p.every_days)}`)),
-    h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),
+      stamp(p, st)),
+    st.dot !== 'ok' && h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),
     p.last_result === 'failed' && h('div', { class: 'note bad' }, p.last_reason),
     h('dl', { class: 'facts' },
       h('div', null, h('dt', null, 'Last print'), h('dd', { title: when(p.last_success) }, p.last_success ? rel(p.last_success) : h('span', { class: 'muted' }, 'Never'))),
@@ -263,7 +284,8 @@ async function pageDetail(id) {
     app.replaceChildren(
       h('a', { class: 'back', href: '#/' }, '← All printers'),
       h('div', { class: 'page-head' },
-        h('div', null, h('h1', null, p.name), h('p', { class: 'sub muted' }, info.model || '', info.model ? ' · ' : '', p.uri))),
+        h('div', null, h('h1', null, p.name), h('p', { class: 'sub muted' }, info.model || '', info.model ? ' · ' : '', p.uri)),
+        stamp(p, st)),
       h('div', { class: 'stack' },
         h('div', { class: 'card' },
           h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),

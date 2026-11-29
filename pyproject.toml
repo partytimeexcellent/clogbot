@@ -1,6 +1,6 @@
 [project]
 name = "clogbot"
-version = "0.4.2"
+version = "0.5.0"
 description = "Keeps idle inkjet printers from clogging by printing a small colour page on a schedule."
 readme = "README.md"
 license = "MIT"

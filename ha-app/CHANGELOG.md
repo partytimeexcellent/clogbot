@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- **New look:** a print-shop design with bold type, ink circles that fill to each
+  tank's level, and a rubber stamp showing each printer's state. Works in light and
+  dark mode and on phones.
+
 ## 0.4.2
 
 - A newly added printer no longer prints a test page straight away: its first page is
