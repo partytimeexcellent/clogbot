@@ -104,20 +104,20 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.75rem 16px 4rem; }
 /* The printers page opens with a poster headline over three overlapping ink circles. */
 .hero { position: relative; isolation: isolate; align-items: flex-end; min-height: 250px; padding: .5rem 0 1rem; }
 .hero::after {
-  content: ""; position: absolute; z-index: -1; right: 0; top: -14px; width: 320px; height: 240px; pointer-events: none;
+  content: ""; position: absolute; z-index: -1; right: 0; top: -14px; width: 340px; height: 256px; pointer-events: none;
   background:
-    radial-gradient(circle at 74% 40%, var(--pink) 0 92px, transparent 93px),
-    radial-gradient(circle at 40% 62%, var(--blue) 0 74px, transparent 75px),
-    radial-gradient(circle at 86% 80%, var(--yellow) 0 56px, transparent 57px);
+    radial-gradient(circle at 240px 96px, var(--pink) 0 92px, transparent 93px),
+    radial-gradient(circle at 130px 150px, var(--blue) 0 74px, transparent 75px),
+    radial-gradient(circle at 278px 194px, var(--yellow) 0 56px, transparent 57px);
   background-blend-mode: multiply; opacity: .9;
 }
 /* The bot sits in the ink circles, printed slightly out of register like the headline. */
 .hero-bot {
-  position: absolute; z-index: 0; right: 8px; top: 8px; width: 150px; height: 150px; pointer-events: none;
-  transform: rotate(-6deg); filter: drop-shadow(6px 4px 0 var(--pink));
+  position: absolute; z-index: 0; right: 25px; top: 7px; width: 150px; height: 150px; pointer-events: none;
+  transform: rotate(6deg); filter: drop-shadow(6px 4px 0 var(--pink));
 }
 /* On a phone the headline takes the full width, so the art moves down beside the Add printer button. */
-@media (max-width: 640px) { .hero-bot { width: 84px; height: 84px; right: 0; top: auto; bottom: 30px; } }
+@media (max-width: 640px) { .hero-bot { width: 84px; height: 84px; right: 8px; top: auto; bottom: 38px; } }
 .hero h1 {
   font-size: clamp(2.6rem, 8vw, 5.4rem); line-height: .92; letter-spacing: -.04em; max-width: 12ch;
   text-shadow: .05em .035em 0 var(--pink);
@@ -337,6 +337,11 @@ dialog .actions { justify-content: flex-end; margin-top: 1.2rem; }
 
 /* Logo: the bot keeps its own colours on a light tile; the pixel wordmark takes the text colour. */
 .brand img { background: #fff; border: 2px solid var(--border); }
+/* In dark mode the bot is printed in reverse (light lines, dark body) instead of sitting on a white tile;
+   the hue turn keeps its ink stripes pink, cyan and yellow. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand img { background: transparent; border-color: transparent; filter: invert(1) hue-rotate(180deg); }
+}
 .wordmark {
   display: block; width: 104px; height: 22px; background: var(--text);
   -webkit-mask: url(wordmark.svg) no-repeat center / contain; mask: url(wordmark.svg) no-repeat center / contain;

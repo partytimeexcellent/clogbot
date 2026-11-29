@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- The header icon no longer sits on a white tile in dark mode.
+- The ink circles on the Printers page are no longer cut off on wide screens.
+
 ## 0.5.0
 
 - **New look:** a print-shop design with bold type, ink circles that fill to each
