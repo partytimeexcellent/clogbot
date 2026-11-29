@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- **Ink low** alerts: a Home Assistant entity and an `ink_low` webhook event when an ink
+  reaches the printer's own low level (once per ink, and again after a refill).
+- **Skip the test page if the printer was used** (off by default): uses the printer's page
+  counter, read over SNMP. Adds **Last used** and **Pages printed** entities for printers
+  that share their counter, and a `skipped` webhook event.
+- **Scheduled nozzle check** (Epson, off by default): Epson's nozzle check pattern after
+  every Nth test page, with a `nozzle_check` webhook event.
+
 ## 0.3.2
 
 - Finds printers that answer at addresses other than /ipp/print, such as Brother

@@ -10,12 +10,14 @@ Keeps idle inkjet printers from clogging by printing a small colour page on a sc
 - Works with AirPrint / IPP Everywhere printers with no drivers, and with printers shared by another CUPS server. USB and driver printers are coming.
 - Finds the printers on your network for you, with no host networking needed
 - Handles several printers, each with its own schedule
+- Optional: skip the test page when the printer was used recently, using its page counter
+- Ink-low alerts by webhook and in Home Assistant
 - Prints when the last successful print is older than N days, so a print missed while the printer was off happens as soon as it's back
 - Never prints twice: jobs are tracked to completion and cancelled before any retry
 - Web admin: add and edit printers, choose any interval, see ink levels and history
 - Choose how much ink each print uses: light, standard, heavy or a full page
 - Ten test page designs (chevrons, honeycomb, sunburst…) to rotate through, or plain bars. Each uses exactly the same ink as the bars at the chosen level and ends with a solid strip for spotting clogs
-- Epson nozzle check and head cleaning from the web admin, over the network
+- Epson nozzle check and head cleaning from the web admin, over the network, and an optional nozzle check after every Nth test page
 - Home Assistant app, opened from the sidebar, with a device per printer over MQTT: status, last print, next due, ink levels and a Print button
 - REST API, webhook and MQTT
 
@@ -77,12 +79,26 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:8080/api/printe
 
 ## Webhook
 
-Set `CLOGBOT_WEBHOOK_URL` to receive a JSON POST for the events `printed`, `failed` and `overdue`:
+Set `CLOGBOT_WEBHOOK_URL` to receive a JSON POST for these events:
+
+- `printed`, `failed`: a test page printed, or couldn't be printed (a failure is sent once, not every hour while the printer stays off)
+- `overdue`: no test page for `overdue_after_days` past its due date
+- `skipped`: a test page wasn't needed because the printer was used (only with skip-if-used turned on)
+- `nozzle_check`: a scheduled nozzle check printed, so it's time to look at the pattern
+- `ink_low`: an ink reached the printer's own "low" level; sent once per ink, and again after a refill
+
 
 ```json
 {"event": "printed", "printer_id": "ecotank", "printer_name": "EcoTank ET-2800",
  "time": "2026-11-23T10:00:00-05:00", "reason": "printed", "trigger": "schedule", "job_id": 12}
+{"event": "ink_low", "printer_id": "ecotank", "printer_name": "EcoTank ET-2800",
+ "time": "2026-11-23T10:00:00-05:00", "reason": "Black ink is low (12%)",
+ "inks": [{"name": "Black ink", "level": 12, "low": 15}]}
 ```
+
+## Skip if used
+
+Off by default. Turn on **Skip the test page if the printer was used** for a printer, and ClogBot reads its total page counter over SNMP every hour. If the count went up by more than ClogBot's own pages, someone printed, and the timer starts again from then. The counter can't tell colour pages from black-only ones, so this suits printers that are used for colour now and then. **Check printer** says whether the printer shares its counter; most network printers do, with SNMP left on.
 
 ## MQTT (Docker)
 

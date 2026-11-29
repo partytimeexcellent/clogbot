@@ -186,7 +186,7 @@ def test_discovery_entities(sched):
     by_id = {c["unique_id"]: (t, c) for t, c in configs.items()}
     assert set(by_id) == {
         f"clogbot_eco_{x}"
-        for x in ("status", "last_print", "next_due", "last_result", "printer_state", "overdue", "print",
+        for x in ("status", "last_print", "next_due", "last_result", "printer_state", "overdue", "ink_low", "print",
                   "ink_black_ink", "ink_cyan_ink", "ink_magenta_ink", "ink_yellow_ink")
     }
     topic, status = by_id["clogbot_eco_status"]

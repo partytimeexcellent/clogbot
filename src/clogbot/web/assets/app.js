@@ -100,6 +100,16 @@ function confirmDialog({ title, body, ok = 'OK', danger = false }) {
 const ACTIVITY = { printing: 'Printing a test page…', nozzle_check: 'Printing a nozzle check…', head_cleaning: 'Cleaning the print head…' };
 const KIND = { print: 'Test page', nozzle_check: 'Nozzle check', head_cleaning: 'Head cleaning' };
 const MODES = { ipp: 'AirPrint / IPP Everywhere', cups_remote: 'Shared by a CUPS server' };
+const NOZZLE_STEPS = [0, 1, 2, 3, 4, 6, 8, 12];
+function ordinal(n) {
+  const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+function nozzleText(n, everyDays) {
+  if (!n) return 'Off';
+  const base = n === 1 ? 'After every test page' : `After every ${ordinal(n)} test page`;
+  return everyDays ? `${base} (about every ${days(n * everyDays)})` : base;
+}
 const PAPER = { auto: 'Whatever is loaded (recommended)', 'na_letter_8.5x11in': 'US Letter', 'iso_a4_210x297mm': 'A4' };
 
 function statusOf(p) {
@@ -258,6 +268,7 @@ async function pageDetail(id) {
         h('div', { class: 'card' },
           h('div', { class: 'status' }, h('span', { class: 'dot ' + st.dot }), st.text),
           p.last_result === 'failed' && h('div', { class: 'note bad' }, p.last_reason),
+          (p.low_inks || []).length > 0 && h('div', { class: 'note warn' }, `Low ink: ${p.low_inks.map((n) => String(n).replace(/ ink$/i, '')).join(', ')}. Top it up soon so the next test page has ink to flush the nozzles.`),
           inkBars(info.inks),
           actionButtons(p, { detail: true }),
           p.printer_checked && h('p', { class: 'hint' }, 'Printer status from ', h('span', { title: when(p.printer_checked) }, rel(p.printer_checked)), '.')),
@@ -268,8 +279,12 @@ async function pageDetail(id) {
               h('dt', null, 'Prints every'), h('dd', null, days(p.every_days)),
               h('dt', null, 'Allowed hours'), h('dd', null, p.allowed_hours === '00:00-23:59' ? 'Any time' : p.allowed_hours),
               h('dt', null, 'Last print'), h('dd', null, p.last_success ? `${when(p.last_success)} (${rel(p.last_success)})` : 'Never'),
+              p.skip_if_used && [h('dt', null, 'Last used'), h('dd', null, p.last_used ? `${when(p.last_used)} (${rel(p.last_used)})` : (p.page_count != null ? 'Not since ClogBot started watching' : h('span', { class: 'muted' }, 'Unknown: the printer doesn’t share its page counter')))],
               h('dt', null, 'Next print'), h('dd', null, nextText(p)),
               h('dt', null, 'Test page'), h('dd', null, designSummary(p)),
+              p.nozzle_check_every > 0 && [h('dt', null, 'Nozzle check'), h('dd', null, nozzleText(p.nozzle_check_every, p.every_days),
+                p.maintenance ? h('div', { class: 'muted small' }, p.pages_since_check >= p.nozzle_check_every ? 'With the next test page' : `After ${p.nozzle_check_every - p.pages_since_check} more test page${p.nozzle_check_every - p.pages_since_check === 1 ? '' : 's'}`)
+                  : h('div', { class: 'muted small' }, p.printer_checked ? 'Not available: this printer doesn’t support Epson’s maintenance commands' : 'Waiting for ClogBot to reach the printer'))],
               h('dt', null, 'Paper'), h('dd', null, p.media === 'auto' ? `Whatever is loaded${info.media ? ` (${paperName(info.media)})` : ''}` : paperName(p.media)))),
           h('section', { class: 'card' },
             h('h2', null, 'Test page'),
@@ -293,6 +308,7 @@ function historyTable(rows) {
   const badge = (r) => {
     if (r.result === 'printed') return h('span', { class: 'badge ok' }, r.kind === 'print' || !r.kind ? 'Printed' : 'Done');
     if (r.result === 'failed') return h('span', { class: 'badge bad' }, 'Failed');
+    if (r.result === 'skipped') return h('span', { class: 'badge' }, 'Skipped');
     return h('span', { class: 'badge warn' }, r.result === 'deferred' ? 'Postponed' : r.result);
   };
   return h('div', { class: 'table-wrap' }, h('table', null,
@@ -347,7 +363,7 @@ async function pageEdit(id) {
   const isNew = id == null;
   const cat = await designCatalogue();
   const p = isNew
-    ? { name: '', mode: 'ipp', uri: '', every_days: 7, allowed_hours: '09:00-20:00', page: 'standard', designs: cat.default, media: 'auto', paused: false, overdue_after_days: 3 }
+    ? { name: '', mode: 'ipp', uri: '', every_days: 7, allowed_hours: '09:00-20:00', page: 'standard', designs: cat.default, media: 'auto', paused: false, overdue_after_days: 3, skip_if_used: false, nozzle_check_every: 0 }
     : await api(`printers/${enc(id)}`);
 
   const anyTime = p.allowed_hours === '00:00-23:59' || p.allowed_hours === '00:00-24:00';
@@ -365,6 +381,9 @@ async function pageEdit(id) {
       .concat(['auto', 'na_letter_8.5x11in', 'iso_a4_210x297mm'].includes(p.media) ? [] : [p.media])
       .map((m) => h('option', { value: m, selected: m === p.media }, PAPER[m] || m))),
     paused: h('input', { type: 'checkbox', id: 'f-paused', checked: p.paused }),
+    skip: h('input', { type: 'checkbox', id: 'f-skip', checked: !!p.skip_if_used }),
+    nozzle: h('select', { id: 'f-nozzle' }, NOZZLE_STEPS.concat(NOZZLE_STEPS.includes(p.nozzle_check_every) ? [] : [p.nozzle_check_every])
+      .map((n) => h('option', { value: n, selected: n === (p.nozzle_check_every || 0) }, nozzleText(n)))),
     overdue: h('input', { type: 'number', id: 'f-overdue', value: p.overdue_after_days, min: 0, max: 90, step: 0.5 }),
     id: h('input', { type: 'text', id: 'f-id', value: '', maxlength: 40, pattern: '[a-z0-9][a-z0-9_-]*', placeholder: 'made from the name', autocomplete: 'off' }),
   };
@@ -378,14 +397,32 @@ async function pageEdit(id) {
       : 'The shared queue on the CUPS server, like ipp://cups-server:631/printers/OfficeInkjet';
     f.uri.placeholder = f.mode.value === 'ipp' ? '192.168.1.50' : 'ipp://cups-server:631/printers/Queue';
   };
+  const skipHint = h('p', { class: 'hint' });
+  const syncSkip = () => {
+    const remote = f.mode.value !== 'ipp';
+    f.skip.disabled = remote;
+    skipHint.textContent = remote
+      ? 'Only for printers ClogBot talks to directly, not through a CUPS server.'
+      : 'ClogBot reads the printer’s page counter every hour. If it went up because someone printed, the timer starts again from then. The counter can’t tell colour pages from black-only ones, so leave this off if you mostly print in black.';
+  };
+  // Nozzle check frequency: show roughly how often that is with the chosen interval.
+  const syncNozzle = () => {
+    for (const o of f.nozzle.options) o.textContent = nozzleText(Number(o.value), Number(f.every.value) || 0);
+    f.nozzle.disabled = f.mode.value !== 'ipp';
+  };
+  f.every.addEventListener('input', syncNozzle);
+  f.mode.addEventListener('change', syncNozzle);
   setUriHint();
+  syncSkip();
+  syncNozzle();
   f.mode.addEventListener('change', setUriHint);
+  f.mode.addEventListener('change', syncSkip);
 
   // Interval presets plus any custom value.
   const presets = [3, 5, 7, 10, 14];
   const chips = presets.map((n) => h('button', { type: 'button', class: 'chip', 'data-days': n }, `${n} days`));
   const syncChips = () => chips.forEach((c) => c.setAttribute('aria-pressed', String(Number(c.dataset.days) === Number(f.every.value))));
-  chips.forEach((c) => c.addEventListener('click', () => { f.every.value = c.dataset.days; syncChips(); }));
+  chips.forEach((c) => c.addEventListener('click', () => { f.every.value = c.dataset.days; syncChips(); f.every.dispatchEvent(new Event('input')); }));
   f.every.addEventListener('input', syncChips);
   syncChips();
 
@@ -459,7 +496,10 @@ async function pageEdit(id) {
         h('strong', null, r.ok ? `Found ${r.name || 'the printer'}. It’s ready for ClogBot.` : (info.model ? `Found ${r.name || info.model}, but:` : 'Couldn’t use this printer:')),
         r.problems.length ? h('ul', null, r.problems.map((x) => h('li', null, x))) : null,
         r.media ? h('div', { class: 'small' }, `Paper: ${paperName(r.media)}`) : null,
-        r.maintenance ? h('div', { class: 'small' }, 'Nozzle check and head cleaning are available.') : null),
+        r.maintenance ? h('div', { class: 'small' }, 'Nozzle check and head cleaning are available.') : null,
+        f.mode.value === 'ipp' && info.model ? h('div', { class: 'small' }, r.page_count != null
+          ? `Page counter: ${r.page_count.toLocaleString()} pages, so “Skip the test page if the printer was used” works.`
+          : 'This printer doesn’t share its page counter (SNMP), so “Skip the test page if the printer was used” won’t work.') : null),
         inkBars(info.inks));
       if (!f.name.value.trim() && r.name) f.name.value = r.name;
     } catch (e) {
@@ -551,7 +591,9 @@ async function pageEdit(id) {
       h('span', { class: 'label' }, 'Print every'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Common intervals' }, chips),
       h('div', { class: 'interval' }, f.every, h('span', null, 'days')),
-      h('p', { class: 'hint' }, 'Any value from 0.5 to 90 days. ClogBot prints when the last successful print is older than this, so a print missed while the printer was off happens as soon as it’s back. Weekly suits most printers; use 3–5 days if yours has clogged before.')),
+      h('p', { class: 'hint' }, 'Any value from 0.5 to 90 days. ClogBot prints when the last successful print is older than this, so a print missed while the printer was off happens as soon as it’s back. Weekly suits most printers; use 3–5 days if yours has clogged before.'),
+      h('label', { class: 'check spaced' }, f.skip, 'Skip the test page if the printer was used'),
+      skipHint),
     h('div', { class: 'field' },
       h('span', { class: 'label' }, 'Allowed hours'),
       h('div', { class: 'hours' }, f.start, h('span', null, 'to'), f.end,
@@ -565,6 +607,7 @@ async function pageEdit(id) {
       designList, fullNote,
       previewImg && h('div', { class: 'preview' }, h('p', { class: 'muted small' }, 'Next page:'), previewImg)),
     field('Paper', f.media, h('p', { class: 'hint' }, 'ClogBot reads the loaded paper from the printer, so it never stops at a paper-size prompt.')),
+    field('Nozzle check', f.nozzle, h('p', { class: 'hint' }, 'Epson printers only. Prints Epson’s nozzle check pattern right after a scheduled test page, so you can spot a clog early: look for gaps or missing lines. Uses a little extra ink and a sheet of paper.')),
     h('div', { class: 'field' }, h('label', { class: 'check' }, f.paused, 'Pause the schedule'), h('p', { class: 'hint' }, 'Manual prints still work while paused.')),
     h('details', { class: 'advanced' },
       h('summary', null, 'Advanced'),
@@ -589,6 +632,8 @@ async function pageEdit(id) {
       designs: designBoxes.filter((b) => b.checked).map((b) => b.value),
       media: f.media.value,
       paused: f.paused.checked,
+      skip_if_used: f.skip.checked && f.mode.value === 'ipp',
+      nozzle_check_every: f.mode.value === 'ipp' ? Number(f.nozzle.value) : 0,
       overdue_after_days: Number(f.overdue.value || 0),
     };
     const local = [];

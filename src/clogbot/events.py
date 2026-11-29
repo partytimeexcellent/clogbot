@@ -17,6 +17,9 @@ PRINTED = "printed"
 FAILED = "failed"
 DEFERRED = "deferred"
 OVERDUE = "overdue"
+SKIPPED = "skipped"
+INK_LOW = "ink_low"
+NOZZLE_CHECK = "nozzle_check"
 
 Listener = Callable[[dict[str, Any]], Awaitable[None]]
 

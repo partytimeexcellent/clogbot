@@ -89,6 +89,7 @@ class PrinterConfig:
     media: str = "auto"
     overdue_after_days: float = 3
     skip_if_used: bool = False
+    nozzle_check_every: int = 0  # Epson: a nozzle check after every Nth test page; 0 = never
     paused: bool = False
 
     @property
@@ -109,6 +110,7 @@ class PrinterConfig:
             "media": self.media,
             "overdue_after_days": self.overdue_after_days,
             "skip_if_used": self.skip_if_used,
+            "nozzle_check_every": self.nozzle_check_every,
             "paused": self.paused,
         }
 
@@ -153,6 +155,21 @@ class Settings:
     @property
     def secret_file(self) -> Path:
         return self.config_dir / "session_secret"
+
+
+MAX_NOZZLE_CHECK_EVERY = 52
+
+
+def _as_count(value: Any, name: str, problems: list[str], maximum: int) -> int:
+    """A whole number from 0 to maximum (true/false count as numbers in YAML; refuse them)."""
+    if isinstance(value, bool) or not (isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit())):
+        problems.append(f"{name} must be a whole number from 0 to {maximum}, got {value!r}")
+        return 0
+    number = int(value)
+    if not 0 <= number <= maximum:
+        problems.append(f"{name} must be a whole number from 0 to {maximum}, got {number}")
+        return 0
+    return number
 
 
 def _as_bool(value: Any, name: str, problems: list[str]) -> bool:
@@ -271,6 +288,9 @@ def parse_printers(data: Any) -> list[PrinterConfig]:
                     raw.get("overdue_after_days", 3), f"{where}: overdue_after_days", problems, 0, 90
                 ),
                 skip_if_used=_as_bool(raw.get("skip_if_used", False), f"{where}: skip_if_used", problems),
+                nozzle_check_every=_as_count(
+                    raw.get("nozzle_check_every", 0), f"{where}: nozzle_check_every", problems, MAX_NOZZLE_CHECK_EVERY
+                ),
                 paused=_as_bool(raw.get("paused", False), f"{where}: paused", problems),
             )
         )

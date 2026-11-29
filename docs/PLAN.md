@@ -3,7 +3,7 @@
 ClogBot prints a small colour page on a schedule to keep idle inkjet print heads from drying out and clogging.
 It runs as a standalone Docker service with a web admin, and as a Home Assistant app. Both come from one codebase and one image.
 
-Status: phase 1 done (ET-2800 printing from Docker, 2026-11-23); phase 2 (web admin) done; phase 3 (Home Assistant app) built, not yet published or installed. Reviewed once (Fable, 2026-11-23); see "Decisions" for what changed. Day-one printer test done: [research/ET-2800.md](../research/ET-2800.md).
+Status: phases 1–3 done; the app is published at github.com/partytimeexcellent/clogbot and installed on Home Assistant OS (0.3.2, 2026-11-28). Phase 5 in progress: ink-low alerts and skip-if-used built in 0.4.0. Phase 4 (USB and drivers) not started. Reviewed once (Fable, 2026-11-23); see "Decisions" for what changed. Day-one printer test done: [research/ET-2800.md](../research/ET-2800.md).
 
 ## Goals
 - Works with any inkjet: AirPrint / IPP Everywhere without drivers, CUPS drivers when needed, USB as well as network.
@@ -64,8 +64,8 @@ When several printers are due at once, the prints are spread a few minutes apart
 
 ## Skip if used recently (opt-in, off by default)
 A total page counter can't show whether colour ink was used, so this stays off unless the user turns it on.
-- **Source:** the SNMP page counter (`prtMarkerLifeCount`). The ET-2800 reports it; IPP doesn't.
-- **Rule:** if the counter increased within the last `every_days`, reset the timer instead of printing.
+- **Source:** the SNMP page counter (`prtMarkerLifeCount`), read with a small built-in SNMP v2c client (community `public`). The ET-2800 reports it; IPP doesn't. Only for `ipp` printers, since a `cups_remote` address is the CUPS server.
+- **Rule (built in 0.4.0):** the counter is read with every hourly status check. When it rises by more than the pages ClogBot printed since the last reading, that time becomes `last_used`, and the next test page is due `every_days` after the later of the last test page and `last_used`. A `skipped` event and history line mark the test page that wasn't needed.
 - **Later idea:** use colour ink-level drops as a sign that colour was used.
 
 ## Epson maintenance (nozzle check, head cleaning)
@@ -73,7 +73,7 @@ IPP has no maintenance operation, but Epson printers accept their own remote-mod
 - Commands built in ClogBot (the same bytes Gutenprint's `escputil` sends), sent straight to the printer, not through CUPS.
 - Web admin and API: "Nozzle check" and "Clean heads" buttons, shown only for Epson printers.
 - Cleaning uses a lot of ink: it needs a confirmation and has a cool-down (for example, once per 30 minutes, at most three a day). Encourage a nozzle check before and after.
-- Optional: add a nozzle check to the scheduled print, so clogs are noticed early.
+- Built in 0.4.0: `nozzle_check_every` (0–52, off by default) prints a nozzle check right after every Nth scheduled test page (manual test pages count but don't trigger one; any nozzle check restarts the count), with a `nozzle_check` webhook event.
 
 ## Integrations
 - **REST API:** used by the web admin and anything else, for example `POST /api/printers/{id}/print` and `GET /api/status`. Needs an API token. Inside Home Assistant, it is reached only through ingress.
@@ -125,9 +125,9 @@ IPP has no maintenance operation, but Epson printers accept their own remote-mod
   - No host networking: printers are added by IP or hostname, and the docs recommend a fixed DHCP address.
   - Ingress only. Without the API token, the server accepts connections only from `172.30.32.2` (the ingress proxy); Home Assistant signs people in, so there is no ClogBot login.
   - Detected by the `SUPERVISOR_TOKEN` variable. Config folder `/data`; options from `/data/options.json`.
-  - `services: mqtt:want` only. The broker comes from the Supervisor's `/services/mqtt`. No `homeassistant_api` or `hassio_api`, since nothing needs them; `usb: true` waits for phase 4.
+  - `services: mqtt:want`; the broker comes from the Supervisor's `/services/mqtt`. `hassio_api: true` with the default role, only to read `/network/info` for "Find printers". No `homeassistant_api`; `usb: true` waits for phase 4.
   - Lives in `ha-app/` with `repository.yaml` at the root. `config.yaml` points at prebuilt per-arch images (`ghcr.io/partytimeexcellent/clogbot-{arch}`, amd64 and aarch64) built by `.github/workflows/release.yml` from a `v*` tag.
-  - MQTT entities per printer: status, last print, next due, last result, printer state, overdue, one sensor per ink, and a Print button. One retained JSON state topic per printer, published when it changes; discovery is re-sent when Home Assistant restarts and cleared when a printer is removed.
+  - MQTT entities per printer: status, last print, next due, last result, printer state, overdue, ink low, one sensor per ink, and a Print button; last used and pages printed for printers with an SNMP page counter. One retained JSON state topic per printer, published when it changes; discovery is re-sent when Home Assistant restarts and cleared when a printer is removed.
 
 ## Testing
 - **Unit tests:** scheduling, the skip rule, choosing the paper size, job state handling, and config loading.

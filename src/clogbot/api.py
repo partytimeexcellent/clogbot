@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import __version__, designs, epson, ipp, logo, scan
+from . import __version__, designs, epson, ipp, logo, scan, snmp
 from .auth import COOKIE, Auth
 from .config import (
     MAX_EVERY_DAYS,
@@ -43,7 +43,7 @@ from .config import (
 from .logbuffer import LogBuffer
 from .page import INK_MM2, media_from_keyword, render_pdf, render_svg
 from .runner import PREFLIGHT_ATTRS, PrinterProblem, check_ready, choose_media, job_attributes, printer_summary
-from .scheduler import Busy, CoolingDown, Scheduler, due_at, in_window
+from .scheduler import Busy, CoolingDown, Scheduler, due_at, in_window, low_inks
 
 log = logging.getLogger(__name__)
 
@@ -154,6 +154,10 @@ def _printer_view(request: web.Request, printer: PrinterConfig) -> dict[str, Any
         "maintenance": bool(state.printer_info.get("maintenance")) and printer.mode == "ipp",
         "cleaning_blocked_until": blocked.isoformat(timespec="seconds") if blocked else None,
         "next_design": sched.next_design(printer.id),
+        "page_count": state.page_count,
+        "pages_since_check": state.pages_since_check,
+        "last_used": state.last_used,
+        "low_inks": [i["name"] for i in low_inks(state.printer_info)],
     }
 
 
@@ -495,6 +499,12 @@ async def check_printer(request: web.Request) -> web.Response:
     except PrinterProblem as exc:
         problems.append(exc.reason)
     summary = printer_summary(attrs)
+    page_count = None
+    if mode == "ipp" and (host := urlsplit(uri).hostname):
+        try:
+            page_count = await snmp.page_count(host)
+        except snmp.SNMPError as exc:
+            log.debug("check: no page counter from %s: %s", host, exc)
     return web.json_response(
         {
             "ok": not problems,
@@ -504,6 +514,7 @@ async def check_printer(request: web.Request) -> web.Response:
             "media": media_keyword,
             "name": attrs.get("printer-info") or attrs.get("printer-make-and-model") or attrs.get("printer-name"),
             "maintenance": summary["maintenance"] and mode == "ipp",
+            "page_count": page_count,  # None: "skip if used" can't work with this printer
         }
     )
 

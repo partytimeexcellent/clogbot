@@ -10,7 +10,7 @@ import sys
 
 from aiohttp import web
 
-from . import __version__
+from . import __version__, snmp
 from .api import create_app, load_or_create_token
 from .auth import Auth, load_or_create_secret
 from .config import ConfigError, load_printers, load_settings
@@ -65,7 +65,7 @@ async def run() -> int:
         return 3
 
     runner = Runner(ensure_queue=cups.ensure_queue, job_timeout_s=settings.job_timeout_minutes * 60)
-    scheduler = Scheduler(settings, printers, store, runner, events)
+    scheduler = Scheduler(settings, printers, store, runner, events, page_counter=snmp.printer_page_count)
     for p in printers:
         log.info("Printer %s (%s, %s): every %g days, %s%s", p.id, p.mode, p.uri, p.every_days, p.allowed_hours, ", paused" if p.paused else "")
 

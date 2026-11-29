@@ -11,7 +11,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta
-from typing import Callable
+from typing import Awaitable, Callable
 
 from . import designs, epson
 from . import events as ev
@@ -23,11 +23,37 @@ log = logging.getLogger(__name__)
 
 
 def due_at(printer: PrinterConfig, state: PrinterState) -> datetime | None:
-    """When the next print is due; None means "now" (never printed successfully)."""
+    """When the next print is due; None means "now" (never printed successfully).
+
+    With skip_if_used, someone else printing counts like a test page: the timer starts
+    again from when the page counter went up."""
     last = state.last_success_dt
+    used = state.last_used_dt if printer.skip_if_used else None
+    if used and (last is None or used > last):
+        last = used
     if last is None:
         return None
     return last + timedelta(days=printer.every_days)
+
+
+def skipped(printer: PrinterConfig, state: PrinterState, now: datetime) -> bool:
+    """A test page would be due by now, but the printer was used since the last one."""
+    if not printer.skip_if_used or printer.paused or state.last_used_dt is None:
+        return False
+    last = state.last_success_dt
+    if last is not None and state.last_used_dt <= last:
+        return False
+    return last is None or now >= last + timedelta(days=printer.every_days)
+
+
+def low_inks(info: dict) -> list[dict]:
+    """Inks at or below the printer's own "low" level."""
+    found = []
+    for ink in info.get("inks") or []:
+        level, low = ink.get("level"), ink.get("low")
+        if isinstance(level, int) and isinstance(low, int) and 0 <= level <= low:
+            found.append({"name": ink.get("name"), "level": level, "low": low})
+    return found
 
 
 def is_due(printer: PrinterConfig, state: PrinterState, now: datetime) -> bool:
@@ -74,6 +100,7 @@ class Scheduler:
         *,
         clock: Callable[[], datetime] | None = None,
         sleep: Callable[[float], asyncio.Future] = asyncio.sleep,
+        page_counter: Callable[[PrinterConfig], Awaitable[int | None]] | None = None,
     ):
         self.settings = settings
         self.store = store
@@ -81,6 +108,7 @@ class Scheduler:
         self.events = events
         self.clock = clock or (lambda: datetime.now(settings.tz))
         self.sleep = sleep
+        self.page_counter = page_counter
         self.printers: dict[str, PrinterConfig] = {}
         self._running: dict[str, str] = {}  # printer id -> what it is doing
         self._tasks: set[asyncio.Task] = set()
@@ -124,6 +152,16 @@ class Scheduler:
                     reason=f"no successful print since {state.last_success}",
                     last_success=state.last_success,
                     last_reason=state.last_reason,
+                )
+            if skipped(printer, state, now) and state.skip_notified != state.last_used:
+                state.skip_notified = state.last_used
+                changed = True
+                when = due_at(printer, state)
+                reason = f"the printer was used on {state.last_used}, so no test page is needed yet"
+                self.store.note(printer.id, when=now, result=ev.SKIPPED, reason=reason)
+                self.events.emit(
+                    ev.SKIPPED, printer.id, printer.name, now, reason=reason, last_used=state.last_used,
+                    next_due=when.isoformat(timespec="seconds") if when else None,
                 )
             if printer.id in self._running:
                 continue
@@ -179,28 +217,51 @@ class Scheduler:
             )
         self._running[printer_id] = action
         try:
-            log.info("%s: starting %s", printer.id, epson.LABELS[action])
-            try:
-                outcome = await self.runner.maintain(printer, action)
-            except Exception as exc:  # noqa: BLE001
-                log.exception("%s: unexpected error", printer.id)
-                outcome = Outcome(FAILED, f"internal error: {exc}")
-            state = self.store.record_maintenance(
-                printer.id,
-                when=self.clock(),
-                kind=action,
-                result=outcome.result,
-                reason=outcome.reason,
-                job_id=outcome.job_id,
-                duration_s=outcome.duration_s,
-            )
-            if outcome.printer_info:
-                state.printer_info = outcome.printer_info
-                state.printer_info_time = self.clock().isoformat(timespec="seconds")
-            await self.store.save()
-            return outcome
+            return await self._maintain(printer, action, "manual")
         finally:
             self._running.pop(printer_id, None)
+
+    async def _maintain(self, printer: PrinterConfig, action: str, trigger: str) -> Outcome:
+        log.info("%s: starting %s (%s)", printer.id, epson.LABELS[action], trigger)
+        try:
+            outcome = await self.runner.maintain(printer, action)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("%s: unexpected error", printer.id)
+            outcome = Outcome(FAILED, f"internal error: {exc}")
+        state = self.store.record_maintenance(
+            printer.id,
+            when=self.clock(),
+            kind=action,
+            result=outcome.result,
+            reason=outcome.reason,
+            job_id=outcome.job_id,
+            duration_s=outcome.duration_s,
+            trigger=trigger,
+        )
+        if outcome.printer_info:
+            state.printer_info = outcome.printer_info
+            state.printer_info_time = self.clock().isoformat(timespec="seconds")
+            self._check_inks(printer, state)
+        await self.store.save()
+        if trigger == "schedule" and action == epson.NOZZLE_CHECK:
+            if outcome.result == PRINTED:
+                self.events.emit(
+                    ev.NOZZLE_CHECK, printer.id, printer.name, self.clock(), job_id=outcome.job_id,
+                    reason="printed a nozzle check: look for gaps or missing lines in the pattern",
+                )
+            else:
+                log.warning("%s: scheduled nozzle check didn't print: %s", printer.id, outcome.reason)
+        return outcome
+
+    def nozzle_check_due(self, printer: PrinterConfig) -> bool:
+        """A nozzle check goes with the next scheduled test page."""
+        state = self.store.get(printer.id)
+        return (
+            printer.nozzle_check_every > 0
+            and printer.mode == "ipp"
+            and bool(state.printer_info.get("maintenance"))
+            and state.pages_since_check >= printer.nozzle_check_every
+        )
 
     def next_design(self, printer_id: str) -> str:
         """The design the printer's next test page will use (before any paper-size fallback)."""
@@ -214,8 +275,41 @@ class Scheduler:
         attrs = await self.runner.status(printer)
         state.printer_info = printer_summary(attrs)
         state.printer_info_time = self.clock().isoformat(timespec="seconds")
+        self._check_inks(printer, state)
+        await self._read_counter(printer, state)
         await self.store.save()
         return state
+
+    async def _read_counter(self, printer: PrinterConfig, state: PrinterState) -> None:
+        """Note when the page counter went up by more than ClogBot's own pages."""
+        if self.page_counter is None or printer.mode != "ipp" or printer.id in self._running:
+            return
+        try:
+            count = await self.page_counter(printer)
+        except Exception as exc:  # noqa: BLE001 - SNMP is optional
+            log.debug("%s: page counter unavailable: %s", printer.id, exc)
+            return
+        if count is None:
+            return
+        now = self.clock()
+        if state.page_count is not None and count - state.page_count > state.own_pages:
+            log.info("%s: printed %d page(s) since the last check; counts as used",
+                     printer.id, count - state.page_count - state.own_pages)
+            state.last_used = now.isoformat(timespec="seconds")
+        state.page_count = count
+        state.page_count_time = now.isoformat(timespec="seconds")
+        state.own_pages = 0
+
+    def _check_inks(self, printer: PrinterConfig, state: PrinterState) -> None:
+        """Send "ink_low" once when an ink reaches its low level; again after a refill."""
+        low = low_inks(state.printer_info)
+        names = [str(i["name"]) for i in low]
+        new = [i for i in low if str(i["name"]) not in state.low_inks]
+        if new and state.printer_info.get("inks"):
+            reason = ", ".join(f"{i['name']} is low ({i['level']}%)" for i in new)
+            self.events.emit(ev.INK_LOW, printer.id, printer.name, self.clock(), reason=reason, inks=low)
+        if state.printer_info.get("inks"):
+            state.low_inks = names
 
     async def _run(self, printer: PrinterConfig, trigger: str) -> Outcome:
         try:
@@ -229,6 +323,9 @@ class Scheduler:
                 log.exception("%s: unexpected error", printer.id)
                 outcome = Outcome(FAILED, f"internal error: {exc}")
             await self._record(printer, trigger, now, outcome)
+            if outcome.result == PRINTED and trigger == "schedule" and self.nozzle_check_due(printer):
+                self._running[printer.id] = epson.NOZZLE_CHECK
+                await self._maintain(printer, epson.NOZZLE_CHECK, "schedule")
             return outcome
         finally:
             self._running.pop(printer.id, None)
@@ -261,6 +358,8 @@ class Scheduler:
             printer_info=outcome.printer_info,
             design=outcome.design,
         )
+        if outcome.printer_info:
+            self._check_inks(printer, state)
         await self.store.save()
         details = {"reason": outcome.reason, "trigger": trigger, "job_id": outcome.job_id}
         if outcome.design:

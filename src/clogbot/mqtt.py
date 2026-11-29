@@ -26,7 +26,7 @@ import aiomqtt
 from . import __version__
 from .config import PrinterConfig, Settings
 from .runner import FAILED
-from .scheduler import Busy, Scheduler, due_at, is_due, is_overdue
+from .scheduler import Busy, Scheduler, due_at, is_due, is_overdue, low_inks
 from .state import PrinterState
 
 log = logging.getLogger(__name__)
@@ -124,6 +124,10 @@ def state_payload(sched: Scheduler, printer: PrinterConfig) -> dict[str, Any]:
         "next_design": sched.next_design(printer.id),
         "overdue": "ON" if is_overdue(printer, state, now) else "OFF",
         "inks": {key: level for key, _name, level in _inks(state)},
+        "ink_low": "ON" if low_inks(state.printer_info) else "OFF",
+        "low_inks": [str(i["name"]) for i in low_inks(state.printer_info)],
+        "last_used": state.last_used,
+        "page_count": state.page_count,
     }
 
 
@@ -169,6 +173,15 @@ def discovery_payloads(sched: Scheduler, printer: PrinterConfig, topic: str, pre
             "value_template": v("printer_state"),
         },
         ("binary_sensor", "overdue"): {"name": "Overdue", "device_class": "problem", "value_template": v("overdue")},
+        ("binary_sensor", "ink_low"): {
+            "name": "Ink low",
+            "icon": "mdi:water-alert",
+            "device_class": "problem",
+            "value_template": v("ink_low"),
+            "json_attributes_topic": common["state_topic"],
+            "json_attributes_template": "{{ {'low_inks': value_json.low_inks} | tojson }}",
+        },
+
         ("button", "print"): {
             "name": "Print test page",
             "icon": "mdi:printer",
@@ -176,6 +189,21 @@ def discovery_payloads(sched: Scheduler, printer: PrinterConfig, topic: str, pre
             "payload_press": PRESS,
         },
     }
+    if state.page_count is not None:  # only printers that report a page counter
+        entities[("sensor", "last_used")] = {
+            "name": "Last used",
+            "icon": "mdi:printer-eye",
+            "device_class": "timestamp",
+            "value_template": v("last_used"),
+        }
+        entities[("sensor", "page_count")] = {
+            "name": "Pages printed",
+            "icon": "mdi:counter",
+            "state_class": "total_increasing",
+            "unit_of_measurement": "pages",
+            "entity_category": "diagnostic",
+            "value_template": v("page_count"),
+        }
     for key, name, _level in _inks(state):
         entities[("sensor", f"ink_{key}")] = {
             "name": name,

@@ -32,6 +32,9 @@ printer, with no setup needed:
 | Last result | `printed`, `failed` or `deferred` (the printer was busy). |
 | Printer state | `idle`, `processing` or `stopped`, from the printer itself. |
 | Overdue | On when no page has printed for a few days past its due date. |
+| Ink low | On when any ink is at or below the printer's own "low" level. Which inks is an attribute. |
+| Last used | When someone else last printed, from the printer's page counter. Only for printers that share it. |
+| Pages printed | The printer's total page count (diagnostic). Only for printers that share it. |
 | Ink levels | One sensor per ink, in %, once the printer has reported them. |
 | Print test page | A button that prints a test page now. |
 
@@ -39,7 +42,22 @@ If the MQTT integration hasn't been set up yet, Home Assistant offers it under
 **Settings > Devices & services** once the broker is running.
 
 To be told when a printer needs attention, make an automation that triggers on the
-**Overdue** entity turning on, or the **Status** changing to `problem`.
+**Overdue** or **Ink low** entity turning on, or the **Status** changing to `problem`.
+
+## Scheduled nozzle check
+
+Epson printers only. Set **Nozzle check** in a printer's settings to print Epson's nozzle
+check pattern after every 2nd, 4th or other test page; the form shows roughly how often
+that is. Look at the pattern for gaps or missing lines: that's a clog starting. Each one
+sends a `nozzle_check` webhook message, so an automation can remind you to look.
+
+## Skip if used
+
+Turn on **Skip the test page if the printer was used** in a printer's settings, and
+ClogBot won't print a test page when someone has printed since the last one: the timer
+starts again from that print. It knows from the printer's page counter, which can't tell
+colour from black-only pages, so leave it off if you mostly print in black.
+**Check printer** says whether your printer shares its counter.
 
 ## Options
 

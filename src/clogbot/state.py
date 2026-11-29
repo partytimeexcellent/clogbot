@@ -42,10 +42,21 @@ class PrinterState:
     printer_info_time: str | None = None
     history: list[HistoryEntry] = field(default_factory=list)
     design_turn: int = 0  # position in the design rotation; moves on after each good print
+    page_count: int | None = None  # the printer's total page counter (SNMP), last reading
+    page_count_time: str | None = None
+    own_pages: int = 0  # pages ClogBot printed since that reading
+    pages_since_check: int = 0  # test pages printed since the last nozzle check
+    last_used: str | None = None  # when the counter showed someone else printing
+    skip_notified: str | None = None  # last_used value a "skipped" event was sent for
+    low_inks: list[str] = field(default_factory=list)  # inks an "ink_low" event was sent for
 
     @property
     def last_success_dt(self) -> datetime | None:
         return datetime.fromisoformat(self.last_success) if self.last_success else None
+
+    @property
+    def last_used_dt(self) -> datetime | None:
+        return datetime.fromisoformat(self.last_used) if self.last_used else None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -107,6 +118,8 @@ class StateStore:
         s.last_reason = reason
         if result == "printed":
             s.last_success = stamp
+            s.own_pages += 1
+            s.pages_since_check += 1
             s.design_turn += 1
             s.consecutive_failures = 0
             s.overdue_notified = False
@@ -145,15 +158,19 @@ class StateStore:
         reason: str,
         job_id: int | None = None,
         duration_s: float | None = None,
+        trigger: str = "manual",
     ) -> PrinterState:
         """Log a nozzle check or head cleaning. Doesn't affect the print schedule."""
         s = self.get(printer_id)
+        if result == "printed" and kind == "nozzle_check":
+            s.own_pages += 1
+            s.pages_since_check = 0
         s.history.append(
             HistoryEntry(
                 time=when.isoformat(timespec="seconds"),
                 result=result,
                 reason=reason,
-                trigger="manual",
+                trigger=trigger,
                 job_id=job_id,
                 duration_s=round(duration_s, 1) if duration_s is not None else None,
                 kind=kind,
@@ -161,6 +178,12 @@ class StateStore:
         )
         del s.history[:-HISTORY_LIMIT]
         return s
+
+    def note(self, printer_id: str, *, when: datetime, result: str, reason: str, trigger: str = "schedule") -> None:
+        """Add a history line that doesn't change the last result (e.g. a skipped print)."""
+        s = self.get(printer_id)
+        s.history.append(HistoryEntry(time=when.isoformat(timespec="seconds"), result=result, reason=reason, trigger=trigger))
+        del s.history[:-HISTORY_LIMIT]
 
     def recent(self, printer_id: str, kind: str, result: str, since: datetime) -> list[HistoryEntry]:
         return [
