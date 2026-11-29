@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- **Fix:** printers and history are now kept across updates and included in Home
+  Assistant backups. Earlier versions saved them in a folder Home Assistant discards on
+  every update, and didn't read the options on the Configuration tab. After updating,
+  add your printer once more; from then on it stays.
+
 ## 0.4.0
 
 - **Ink low** alerts: a Home Assistant entity and an `ink_low` webhook event when an ink

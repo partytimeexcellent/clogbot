@@ -14,8 +14,9 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir . && rm -rf /root/.cache
 
-ENV CLOGBOT_CONFIG_DIR=/config \
-    PYTHONUNBUFFERED=1
+# No CLOGBOT_CONFIG_DIR here: ClogBot picks /config on its own, or /data inside Home
+# Assistant, the only folder Home Assistant keeps across updates and backs up.
+ENV PYTHONUNBUFFERED=1
 VOLUME /config
 EXPOSE 8080
 

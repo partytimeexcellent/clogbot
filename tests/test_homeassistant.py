@@ -364,6 +364,15 @@ async def test_supervisor_broker(aiohttp_server):
 # ------------------------------------------------------------------ app package
 
 
+def test_image_leaves_the_config_folder_to_clogbot():
+    """Setting CLOGBOT_CONFIG_DIR in the image made the app save to /config, which Home
+    Assistant throws away on every update (0.2.0 to 0.4.0 lost printers that way)."""
+    from pathlib import Path
+
+    dockerfile = (Path(__file__).parent.parent / "Dockerfile").read_text()
+    assert not [line for line in dockerfile.splitlines() if "CLOGBOT_CONFIG_DIR" in line and not line.startswith("#")]
+
+
 def test_app_package_matches_the_code():
     from pathlib import Path
 
