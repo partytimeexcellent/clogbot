@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- The header icon sits on a white circle with a pink offset shadow, in light and dark
+  mode, and the ClogBot name is centred beside it.
+
 ## 0.5.2
 
 - In dark mode the header icon keeps its colours, with a thin white outline.

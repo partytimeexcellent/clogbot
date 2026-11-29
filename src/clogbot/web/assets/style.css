@@ -336,15 +336,19 @@ dialog .actions { justify-content: flex-end; margin-top: 1.2rem; }
 @media (max-width: 420px) { .design-grid { grid-template-columns: 1fr 1fr; } .design-text .small { display: none; } }
 
 /* Logo: the bot keeps its own colours on a light tile; the pixel wordmark takes the text colour. */
-.brand img { background: #fff; border: 2px solid var(--border); }
-/* In dark mode the bot keeps its own colours and gets a thin white outline instead of a white tile. */
+/* The bot sits on a white disc with a pink offset shadow, like the headline. */
+.brand img {
+  background: #fff; border: 2px solid var(--border); border-radius: 50%; padding: 2px; box-sizing: border-box;
+  box-shadow: 3px 2px 0 var(--pink);
+}
+/* On the dark header the white disc stands out on its own, so it needs no ring. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .brand img {
-    background: transparent; border-color: transparent;
-    filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff);
-  }
+  :root:not([data-theme="light"]) .brand img { border: 0; padding: 4px; }
 }
 .wordmark {
+  /* The letters fill the top of the box (the bottom holds the tail of the "g"), so nudge it down to
+     centre them on the icon and its shadow together. */
+  position: relative; top: 3.5px;
   display: block; width: 104px; height: 22px; background: var(--text);
   -webkit-mask: url(wordmark.svg) no-repeat center / contain; mask: url(wordmark.svg) no-repeat center / contain;
 }
